@@ -1,0 +1,45 @@
+# Run the published CRM image plus its database.
+# Copy .env.docker.example to .env.docker, then:
+#   docker compose --env-file .env.docker -f docker-compose.hub.yml up -d
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: crm-hub-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PGUSER:-crm}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env.docker}
+      POSTGRES_DB: ${PGDATABASE:-crm}
+    volumes:
+      - crm_hub_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PGUSER:-crm} -d ${PGDATABASE:-crm}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  crm:
+    image: ${CRM_IMAGE:-crm:local}
+    container_name: crm-hub-app
+    restart: unless-stopped
+    ports:
+      - "${CRM_PORT:-8080}:8080"
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      RUN_MIGRATIONS: "true"
+      WEB_ROOT: /app/web
+      DATABASE_URL: postgresql://${PGUSER:-crm}:${PGPASSWORD}@postgres:5432/${PGDATABASE:-crm}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.docker}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      CLIENT_URL: ${CLIENT_URL:-*}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-Administrator}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  crm_hub_data:

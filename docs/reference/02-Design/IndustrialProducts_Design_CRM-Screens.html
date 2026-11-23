@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MaterialTrack CRM</title>
+<meta name="description" content="Clickable screen prototype — CRM for a project-materials trader (pipes, fittings, valves, safety, plumbing fixtures).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Tokens copied from Templates/swayam.css, plus app-surface and dark-mode tokens */
+:root{
+  --primary:#003c52;--primary-dark:#1a2a5e;--primary-light:#03704e;
+  --accent:#fead06;--bg:#ffffff;--bg-alt:#f7f9fc;--gray-light:#eef3f8;
+  --border:#dbe5ef;--text:#1d1d1d;--text-muted:#5b6577;
+  --gradient-primary:linear-gradient(135deg,var(--primary) 0%,var(--primary-light) 100%);
+  --gradient-hero:linear-gradient(160deg,#003c52 0%,#03704e 100%);
+  --radius-sm:10px;--radius-md:16px;--radius-lg:24px;
+  --shadow-sm:0 2px 10px rgba(37,56,124,0.06);--shadow-md:0 10px 30px rgba(37,56,124,0.10);--shadow-lg:0 25px 60px rgba(37,56,124,0.16);
+  --transition:0.25s cubic-bezier(.4,0,.2,1);
+  /* app tokens */
+  --page:var(--bg-alt);--surface:#ffffff;--heading:var(--primary);
+  --ok:#03704e;--ok-bg:#e3f4ec;--warn:#9a6400;--warn-bg:#fff4d6;--bad:#b3261e;--bad-bg:#fde8e6;--info:#003c52;--info-bg:#e4eff5;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --page:#0a161c;--surface:#11232c;--bg-alt:#0e1e26;--gray-light:#18303b;--border:#24414e;
+    --text:#e7eef2;--text-muted:#9db0bb;--heading:#cfe7ef;
+    --ok:#5fd3a4;--ok-bg:#123a2d;--warn:#ffc94d;--warn-bg:#3a2f12;--bad:#ff8a80;--bad-bg:#3d1b19;--info:#9fd0e6;--info-bg:#15303c;
+    --shadow-sm:0 2px 10px rgba(0,0,0,.3);--shadow-md:0 10px 30px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --page:#0a161c;--surface:#11232c;--bg-alt:#0e1e26;--gray-light:#18303b;--border:#24414e;
+  --text:#e7eef2;--text-muted:#9db0bb;--heading:#cfe7ef;
+  --ok:#5fd3a4;--ok-bg:#123a2d;--warn:#ffc94d;--warn-bg:#3a2f12;--bad:#ff8a80;--bad-bg:#3d1b19;--info:#9fd0e6;--info-bg:#15303c;
+  --shadow-sm:0 2px 10px rgba(0,0,0,.3);--shadow-md:0 10px 30px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Inter',sans-serif;color:var(--text);background:var(--page);line-height:1.5;-webkit-font-smoothing:antialiased;font-size:14px}
+h1,h2,h3,h4{font-family:'Plus Jakarta Sans',sans-serif;color:var(--heading);line-height:1.2;letter-spacing:-0.01em}
+a{color:inherit;text-decoration:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#view:focus,#view:focus-visible{outline:none} /* focused only to move screen readers to the new screen */
+svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+
+/* ---------- shell ---------- */
+.app{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+.sidebar{background:var(--gradient-hero);color:#fff;position:sticky;top:0;height:100vh;overflow-y:auto;padding:18px 12px;display:flex;flex-direction:column;gap:2px}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 10px 18px;font-family:'Plus Jakarta Sans';font-weight:800;font-size:17px}
+.brand .mark{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--primary-dark);display:grid;place-items:center;font-size:15px}
+.brand small{display:block;font-weight:600;font-size:11px;opacity:.7;letter-spacing:.04em}
+.nav-label{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;opacity:.55;padding:14px 12px 6px;font-weight:700}
+.nav a{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:10px;font-weight:600;font-size:13.5px;color:rgba(255,255,255,.82);transition:var(--transition)}
+.nav a:hover{background:rgba(255,255,255,.08);color:#fff}
+.nav a.active{background:rgba(255,255,255,.14);color:#fff;box-shadow:inset 3px 0 0 var(--accent)}
+.nav a .count{margin-left:auto;background:var(--accent);color:var(--primary-dark);border-radius:999px;font-size:11px;padding:0 7px;font-weight:700}
+.side-foot{margin-top:auto;padding:14px 12px 4px;font-size:11.5px;opacity:.65}
+
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:12px 24px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--border)}
+.search{flex:1;max-width:440px;display:flex;align-items:center;gap:8px;background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:8px 12px;color:var(--text-muted)}
+.search input{border:none;background:none;outline:none;width:100%;color:var(--text)}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:10px}
+.sync{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;padding:6px 10px;border-radius:999px;background:var(--ok-bg);color:var(--ok)}
+.sync .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.sync.off{background:var(--warn-bg);color:var(--warn)}
+.icon-btn{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;border:1px solid var(--border);background:var(--surface);color:var(--heading)}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--gradient-primary);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px}
+.offline-banner{display:none;background:var(--warn-bg);color:var(--warn);padding:8px 24px;font-weight:600;font-size:13px;border-bottom:1px solid var(--border)}
+body.is-offline .offline-banner{display:block}
+
+.content{padding:22px 24px 90px;max-width:1440px}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.page-head h1{font-size:24px}
+.page-head p{color:var(--text-muted);margin-top:4px}
+.crumbs{font-size:12px;color:var(--text-muted);margin-bottom:6px}
+.crumbs a{color:var(--info);font-weight:600}
+
+/* ---------- primitives ---------- */
+.btn{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:10px;font-weight:700;font-size:13.5px;transition:var(--transition);white-space:nowrap}
+.btn-primary{background:var(--accent);color:var(--primary-dark);box-shadow:0 8px 20px rgba(254,173,6,.3)}
+.btn-primary:hover{transform:translateY(-2px)}
+.btn-dark{background:var(--gradient-primary);color:#fff}
+.btn-outline{border:1.5px solid var(--border);color:var(--heading);background:var(--surface)}
+.btn-outline:hover{border-color:var(--heading)}
+.btn-sm{padding:6px 11px;font-size:12.5px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:18px;box-shadow:var(--shadow-sm);min-width:0}
+.card h3{font-size:15px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card h3 .more{margin-left:auto;font-size:12px;font-family:Inter;color:var(--info);font-weight:600}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.g-main{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.stack{display:flex;flex-direction:column;gap:16px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.muted{color:var(--text-muted)}.small{font-size:12px}.b{font-weight:700}
+.kpi{display:flex;flex-direction:column;gap:4px}
+.kpi .lbl{font-size:12px;color:var(--text-muted);font-weight:600}
+.kpi .val{font-family:'Plus Jakarta Sans';font-weight:800;font-size:26px;color:var(--heading)}
+.kpi .delta{font-size:12px;font-weight:600}
+.up{color:var(--ok)}.down{color:var(--bad)}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.b-ok{background:var(--ok-bg);color:var(--ok)}.b-warn{background:var(--warn-bg);color:var(--warn)}.b-bad{background:var(--bad-bg);color:var(--bad)}.b-info{background:var(--info-bg);color:var(--info)}.b-grey{background:var(--gray-light);color:var(--text-muted)}
+.rank{width:24px;height:24px;border-radius:7px;display:inline-grid;place-items:center;font-weight:800;font-size:12px}
+.rank-A{background:var(--accent);color:var(--primary-dark)}.rank-B{background:var(--info-bg);color:var(--info)}.rank-C{background:var(--gray-light);color:var(--text-muted)}
+.tabs{display:flex;gap:4px;background:var(--gray-light);padding:4px;border-radius:12px;width:max-content;max-width:100%;overflow-x:auto}
+.tabs button{padding:7px 14px;border-radius:9px;font-weight:600;font-size:13px;color:var(--text-muted);white-space:nowrap}
+.tabs button.on{background:var(--surface);color:var(--heading);box-shadow:var(--shadow-sm)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:7px 13px;border-radius:999px;border:1.5px solid var(--border);font-weight:600;font-size:12.5px;background:var(--surface);color:var(--text)}
+.chip.on{background:var(--primary);border-color:var(--primary);color:#fff}
+:root[data-theme="dark"] .chip.on{background:var(--primary-light);border-color:var(--primary-light)}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);padding:11px 14px;background:var(--bg-alt);border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--bg-alt)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:8px;border-radius:99px;background:var(--gray-light);overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:99px;background:var(--gradient-primary)}
+.bar.acc>i{background:var(--accent)}
+.hbar{display:grid;grid-template-columns:120px 1fr 80px;gap:10px;align-items:center;padding:6px 0;font-size:13px}
+.hbar .bar{height:10px}
+.list-item{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:1px solid var(--border)}
+.list-item:last-child{border-bottom:none}
+.li-ico{width:36px;height:36px;border-radius:10px;background:var(--gray-light);color:var(--heading);display:grid;place-items:center;flex-shrink:0}
+.li-main{flex:1;min-width:0}
+.li-main .t{font-weight:600}
+.li-main .s{font-size:12px;color:var(--text-muted)}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field label{font-size:12.5px;font-weight:600;color:var(--heading)}
+.field input,.field select,.field textarea{padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--bg-alt);outline:none;width:100%}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent);background:var(--surface);box-shadow:0 0 0 4px rgba(254,173,6,.14)}
+.field textarea{min-height:70px;resize:vertical}
+.dl{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;font-size:13px}
+.dl dt{color:var(--text-muted)}.dl dd{font-weight:600}
+.empty{padding:30px;text-align:center;color:var(--text-muted)}
+.stage-track{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.stage-track span{flex:1;min-width:96px;text-align:center;padding:8px 6px;border-radius:9px;font-size:12px;font-weight:700;background:var(--gray-light);color:var(--text-muted)}
+.stage-track span.done{background:var(--ok-bg);color:var(--ok)}
+.stage-track span.cur{background:var(--accent);color:var(--primary-dark)}
+
+/* kanban */
+.kanban{display:grid;grid-auto-flow:column;grid-auto-columns:250px;gap:12px;overflow-x:auto;padding-bottom:10px}
+.col{background:var(--gray-light);border-radius:var(--radius-md);padding:10px;display:flex;flex-direction:column;gap:8px;min-height:200px}
+.col-head{display:flex;justify-content:space-between;align-items:baseline;padding:2px 4px 6px;font-weight:700;color:var(--heading);font-size:13px}
+.col-head small{font-weight:600;color:var(--text-muted)}
+.opp{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:11px;box-shadow:var(--shadow-sm)}
+.opp .t{font-weight:700;font-size:13px}
+.opp .s{font-size:12px;color:var(--text-muted);margin:2px 0 8px}
+
+/* heatmap */
+.heat td,.heat th{text-align:center}
+.heat td:first-child,.heat th:first-child{text-align:left}
+.h0{background:transparent;color:var(--text-muted)}
+.cell{display:inline-block;width:34px;height:24px;border-radius:6px;line-height:24px;font-size:11px;font-weight:700}
+.l0{background:var(--gray-light);color:var(--text-muted)}.l1{background:#cfe7df;color:#03503a}.l2{background:#5fb59a;color:#fff}.l3{background:#03704e;color:#fff}
+
+/* phone mockups */
+.phones{display:flex;gap:28px;flex-wrap:wrap;justify-content:center}
+.phone{width:290px;height:590px;border-radius:38px;border:10px solid #0d1b22;background:var(--page);overflow:hidden;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;position:relative}
+.phone .notch{height:22px;background:#0d1b22;width:120px;border-radius:0 0 14px 14px;margin:0 auto;flex-shrink:0}
+.phone .ph-head{background:var(--gradient-hero);color:#fff;padding:12px 16px 16px}
+.phone .ph-head h4{color:#fff;font-size:15px}
+.phone .ph-body{padding:12px;display:flex;flex-direction:column;gap:10px;overflow:hidden;flex:1}
+.phone .ph-nav{display:flex;justify-content:space-around;border-top:1px solid var(--border);background:var(--surface);padding:8px 0;font-size:10px;color:var(--text-muted);font-weight:600}
+.phone .ph-nav div{display:flex;flex-direction:column;align-items:center;gap:2px}
+.phone-cap{text-align:center;font-weight:700;color:var(--heading);margin-top:10px}
+.big-tap{border-radius:16px;padding:16px;background:var(--accent);color:var(--primary-dark);font-weight:800;display:flex;align-items:center;gap:10px;justify-content:center}
+.mini{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px;font-size:12px}
+
+/* bottom nav (mobile) */
+.bottom-nav{display:none}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);opacity:0;background:var(--primary);color:#fff;padding:12px 18px;border-radius:12px;box-shadow:var(--shadow-lg);font-weight:600;transition:var(--transition);z-index:100;max-width:calc(100vw - 32px)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.photo-tiles{display:flex;gap:8px;flex-wrap:wrap}
+.photo-tiles div{width:64px;height:64px;border-radius:10px;background:var(--gray-light);display:grid;place-items:center;color:var(--text-muted);border:1.5px dashed var(--border)}
+.photo-tiles div.has{background:linear-gradient(135deg,#7a8f99,#3d5561);border-style:solid;color:#fff}
+.gps{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:var(--ok-bg);color:var(--ok);font-weight:600;font-size:12.5px}
+.rec{display:flex;align-items:center;gap:10px}
+.rec button{width:44px;height:44px;border-radius:50%;background:var(--bad);color:#fff;display:grid;place-items:center}
+.rec.on button{animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 10px rgba(179,38,30,.15)}}
+.next-actions .list-item{padding:8px 0}
+.doc-ctl td,.doc-ctl th{padding:8px 12px}
+
+@media (max-width:1100px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g-main{grid-template-columns:1fr}}
+@media (max-width:760px){
+  .app{grid-template-columns:1fr}
+  .sidebar{display:none}
+  .topbar{padding:10px 16px}
+  .search{max-width:none}
+  .top-actions .hide-m{display:none}
+  .content{padding:16px 16px 96px}
+  .g2,.g3{grid-template-columns:1fr}
+  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi .val{font-size:21px}
+  .hbar{grid-template-columns:90px 1fr 64px}
+  .dl{grid-template-columns:110px 1fr}
+  .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  .bottom-nav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;font-weight:600;color:var(--text-muted);padding:4px 8px;min-width:56px}
+  .bottom-nav a.active{color:var(--heading)}
+  .bottom-nav a.fab{background:var(--accent);color:var(--primary-dark);border-radius:16px;margin-top:-18px;padding:10px 12px;box-shadow:var(--shadow-md)}
+  .phone{transform:scale(.92);transform-origin:top center}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="brand"><div class="mark">MT</div><div>MaterialTrack<small>PROJECT MATERIALS CRM</small></div></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">Prototype v0.1 · sample data<br>Designed with Swayam Solutions tokens</div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="q" placeholder="Search accounts, projects, quotations…" aria-label="Search"></label>
+      <div class="top-actions">
+        <button class="sync" id="sync" title="Click to simulate offline mode"><span class="dot"></span><span id="sync-t">Synced 2 min ago</span></button>
+        <select class="btn btn-outline btn-sm hide-m" id="terr" aria-label="Territory filter"><option>All territories</option><option>Vadodara</option><option>Ahmedabad</option><option>Surat</option><option>Mumbai</option><option>Pune</option></select>
+        <a class="btn btn-primary btn-sm hide-m" href="#/log-visit"><svg class="i"><use href="#i-plus"/></svg>Log visit</a>
+        <button class="icon-btn" id="theme" aria-label="Toggle dark mode"><svg class="i"><use href="#i-moon"/></svg></button>
+        <div class="avatar" title="Rahul Patel · Sales Manager">RP</div>
+      </div>
+    </header>
+    <div class="offline-banner">You're offline. Visits and photos are saved on this device and will sync automatically (<span id="queued">0</span> queued).</div>
+    <main class="content" id="view" tabindex="-1"></main>
+  </div>
+</div>
+<nav class="bottom-nav" id="bnav" aria-label="Mobile navigation"></nav>
+<div class="toast" id="toast" role="status"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></symbol>
+  <symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5 6.5-5s5.7 1.5 6.5 5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.4 0 4 1.2 4.6 4"/></symbol>
+  <symbol id="i-crane" viewBox="0 0 24 24"><path d="M4 21V5l6-2v18M10 5h10l-3 4M17 9v5M15 14h4v3h-4zM2 21h12"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+  <symbol id="i-funnel" viewBox="0 0 24 24"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 12l3 3 5-6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-wa" viewBox="0 0 24 24"><path d="M4 20l1.3-4A8 8 0 1 1 8 18.8z"/><path d="M9 9c0 3 2 5 5 6l1.5-1.5-2-1-1 .8c-1-.4-1.8-1.2-2.2-2.2l.8-1-1-2z"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.5-1.5 1.6-2 3-2s2.5.5 3 2M14 10h4M14 13h3"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></symbol>
+</svg>
+
+<script>
+/* ============ SAMPLE DATA (fictional companies and people) ============ */
+const STAGES=[["Lead",10],["Qualified",25],["Requirement Received",40],["Quotation Sent",60],["Negotiation",80],["PO Expected",90],["Won",100],["Lost",0]];
+const PROB=Object.fromEntries(STAGES);
+const PROJ_STAGES=["Tendering","Planning","Civil Work","MEP Work","Finishing","Operational"];
+const TEAM={RP:"Rahul Patel",NS:"Neha Shah",IK:"Imran Khan",PD:"Priya Desai",KM:"Karan Mehta"};
+
+const ACC=[
+ {id:"a1",name:"Sabarmati Infra Projects",type:"EPC Contractor",ind:"Infrastructure",rank:"A",terr:"Ahmedabad",gst:"24AAACS1234K1Z5",web:"sabarmatiinfra.example",turnover:"₹1,200 Cr",credit:5000000,terms:"60 days",branches:["Ahmedabad HO","Vadodara site office","Surat yard"],buy:{Pipes:2500000,Fittings:800000,Valves:450000,Safety:300000},freq:"2.1 orders / month",owner:"NS"},
+ {id:"a2",name:"Konkan Buildcon",type:"Construction Company",ind:"Residential & Commercial",rank:"A",terr:"Mumbai",gst:"27AABCK5678L1Z2",web:"konkanbuildcon.example",turnover:"₹850 Cr",credit:4000000,terms:"45 days",branches:["Mumbai HO","Thane site"],buy:{Pipes:1800000,"Plumbing Fixtures":1400000,Fittings:600000,Safety:200000},freq:"1.6 orders / month",owner:"KM"},
+ {id:"a3",name:"Narmada Chemicals Ltd",type:"Industrial Plant",ind:"Chemicals",rank:"B",terr:"Vadodara",gst:"24AAFCN9012M1Z8",web:"narmadachem.example",turnover:"₹420 Cr",credit:2000000,terms:"30 days",branches:["Nandesari plant"],buy:{Valves:900000,Pipes:700000,Safety:350000},freq:"1 order / month",owner:"RP"},
+ {id:"a4",name:"Deccan MEP Services",type:"MEP Contractor",ind:"MEP",rank:"B",terr:"Pune",gst:"27AAGCD3456N1Z1",web:"deccanmep.example",turnover:"₹140 Cr",credit:1500000,terms:"45 days",branches:["Pune HO","Hinjewadi site"],buy:{Pipes:900000,Fittings:500000,Valves:200000},freq:"1.2 orders / month",owner:"PD"},
+ {id:"a5",name:"Tapi Plumbing Works",type:"Plumbing Contractor",ind:"Plumbing",rank:"C",terr:"Surat",gst:"24AAHFT7890P1Z4",web:"—",turnover:"₹18 Cr",credit:300000,terms:"Advance / 15 days",branches:["Surat"],buy:{"Plumbing Fixtures":400000,Fittings:150000},freq:"0.5 orders / month",owner:"IK"},
+ {id:"a6",name:"GujRoads Contractors",type:"Government Contractor",ind:"Roads & Water",rank:"B",terr:"Vadodara",gst:"24AAJCG2345Q1Z6",web:"gujroads.example",turnover:"₹310 Cr",credit:2500000,terms:"90 days",branches:["Vadodara HO","Dahod camp"],buy:{Pipes:1600000,Valves:300000,Safety:180000},freq:"0.8 orders / month",owner:"RP"},
+];
+const CONTACTS=[
+ {acc:"a1",name:"Mahesh Iyer",desig:"Head – Procurement",dept:"Purchase",role:"Decision Maker",mob:"98250 1xxxx",email:"mahesh.i@sabarmatiinfra.example"},
+ {acc:"a1",name:"Sunil Rathod",desig:"Site Engineer",dept:"Site Execution",role:"Influencer",mob:"99090 2xxxx",email:"sunil.r@sabarmatiinfra.example"},
+ {acc:"a1",name:"Anita Joshi",desig:"Store In-charge",dept:"Store",role:"End User",mob:"97240 3xxxx",email:"anita.j@sabarmatiinfra.example"},
+ {acc:"a1",name:"R. Venkatesh",desig:"Project Director",dept:"Projects",role:"Approver",mob:"98980 4xxxx",email:"venkatesh@sabarmatiinfra.example"},
+ {acc:"a2",name:"Farhan Sheikh",desig:"Purchase Manager",dept:"Purchase",role:"Decision Maker",mob:"98200 5xxxx",email:"farhan@konkanbuildcon.example"},
+ {acc:"a2",name:"Deepa Nair",desig:"MEP Coordinator",dept:"Engineering",role:"Influencer",mob:"98670 6xxxx",email:"deepa@konkanbuildcon.example"},
+ {acc:"a3",name:"Hitesh Parmar",desig:"Safety Officer",dept:"Safety",role:"Influencer",mob:"94260 7xxxx",email:"hitesh@narmadachem.example"},
+ {acc:"a3",name:"Kavita Rao",desig:"GM – Materials",dept:"Purchase",role:"Decision Maker",mob:"94270 8xxxx",email:"kavita@narmadachem.example"},
+ {acc:"a4",name:"Omkar Kulkarni",desig:"Proprietor",dept:"Projects",role:"Decision Maker",mob:"98220 9xxxx",email:"omkar@deccanmep.example"},
+ {acc:"a6",name:"J. P. Solanki",desig:"Accounts Head",dept:"Accounts",role:"Approver",mob:"98790 0xxxx",email:"jp@gujroads.example"},
+];
+const PROJ=[
+ {id:"p1",name:"Vadodara Metro Depot",type:"Infrastructure",loc:"Vadodara",acc:"a1",consultant:"Arvind Design Consultants",contractor:"Sabarmati Infra Projects",start:"Mar 2026",end:"Dec 2027",stage:"MEP Work",pot:{Pipes:500000,Valves:200000,"Safety Items":150000,"Plumbing Fixtures":300000}},
+ {id:"p2",name:"Skyline Towers – Thane",type:"Residential High-rise",loc:"Thane",acc:"a2",consultant:"Mehta & Associates (Architect)",contractor:"Konkan Buildcon",start:"Jan 2026",end:"Jun 2028",stage:"Civil Work",pot:{Pipes:1200000,"Plumbing Fixtures":2600000,Fittings:450000,"Safety Items":120000}},
+ {id:"p3",name:"Nandesari Effluent Plant Upgrade",type:"Industrial Plant",loc:"Vadodara",acc:"a3",consultant:"In-house engineering",contractor:"Narmada Chemicals Ltd",start:"Aug 2026",end:"Mar 2027",stage:"Planning",pot:{Valves:900000,Pipes:650000,"Safety Items":200000}},
+ {id:"p4",name:"Hinjewadi IT Park – Block C",type:"Commercial",loc:"Pune",acc:"a4",consultant:"Synergy MEP Consultants",contractor:"Deccan MEP Services",start:"Nov 2025",end:"Jan 2027",stage:"Finishing",pot:{"Plumbing Fixtures":900000,Fittings:300000}},
+ {id:"p5",name:"Dahod Rural Water Pipeline",type:"Government Infrastructure",loc:"Dahod",acc:"a6",consultant:"GWSSB panel consultant",contractor:"GujRoads Contractors",start:"Tender stage",end:"—",stage:"Tendering",pot:{Pipes:4200000,Valves:600000}},
+];
+let OPPS=[
+ {id:"o1",name:"HDPE pipes – Metro depot drainage",proj:"p1",acc:"a1",cat:"Piping",val:480000,stage:"Negotiation",own:"NS",close:"10 Nov"},
+ {id:"o2",name:"Butterfly valves – Metro depot",proj:"p1",acc:"a1",cat:"Valves",val:200000,stage:"Quotation Sent",own:"NS",close:"20 Nov"},
+ {id:"o3",name:"Sanitaryware – Towers A & B",proj:"p2",acc:"a2",cat:"Plumbing Fixtures",val:2600000,stage:"Requirement Received",own:"KM",close:"Jan 2027"},
+ {id:"o4",name:"CPVC hot-water lines – Towers",proj:"p2",acc:"a2",cat:"Piping",val:900000,stage:"Qualified",own:"KM",close:"Dec 2026"},
+ {id:"o5",name:"SS gate & globe valves – ETP",proj:"p3",acc:"a3",cat:"Valves",val:900000,stage:"PO Expected",own:"RP",close:"05 Nov"},
+ {id:"o6",name:"PPE annual contract",proj:"p3",acc:"a3",cat:"Safety",val:200000,stage:"Won",own:"RP",close:"Oct 2026"},
+ {id:"o7",name:"Faucets & showers – Block C",proj:"p4",acc:"a4",cat:"Plumbing Fixtures",val:650000,stage:"Lost",own:"PD",close:"Oct 2026",lost:"Brand Preference"},
+ {id:"o8",name:"DI / HDPE pipeline – Dahod tender",proj:"p5",acc:"a6",cat:"Piping",val:4200000,stage:"Lead",own:"RP",close:"Mar 2027"},
+ {id:"o9",name:"UPVC fittings – Block C",proj:"p4",acc:"a4",cat:"Fittings",val:300000,stage:"Quotation Sent",own:"PD",close:"15 Nov"},
+ {id:"o10",name:"Helmets & vests – Towers site",proj:"p2",acc:"a2",cat:"Safety",val:120000,stage:"Lead",own:"KM",close:"Dec 2026"},
+];
+let QUOTES=[
+ {no:"QT-26-0412",rfq:"02 Oct",sub:"05 Oct",acc:"a1",proj:"p1",val:482000,items:"HDPE PE100 pipes 110–250 mm, electrofusion fittings",status:"Revised",rev:2},
+ {no:"QT-26-0418",rfq:"08 Oct",sub:"10 Oct",acc:"a1",proj:"p1",val:198500,items:"Butterfly valves DN100–DN300 (wafer)",status:"Under Review",rev:0},
+ {no:"QT-26-0421",rfq:"09 Oct",sub:"12 Oct",acc:"a3",proj:"p3",val:905000,items:"SS316 gate & globe valves, flanges",status:"Approved",rev:1},
+ {no:"QT-26-0399",rfq:"18 Sep",sub:"21 Sep",acc:"a4",proj:"p4",val:650000,items:"Faucets, overhead showers, flush systems",status:"Rejected",rev:1,loss:"Brand Preference"},
+ {no:"QT-26-0430",rfq:"20 Oct",sub:"22 Oct",acc:"a4",proj:"p4",val:301000,items:"UPVC elbows, tees, reducers, couplers",status:"Submitted",rev:0},
+ {no:"QT-26-0377",rfq:"04 Sep",sub:"08 Sep",acc:"a5",proj:null,val:145000,items:"Wash basins, water closets",status:"Rejected",rev:0,loss:"High Price"},
+ {no:"QT-26-0388",rfq:"11 Sep",sub:"16 Sep",acc:"a6",proj:null,val:410000,items:"GI pipes, gate valves",status:"Rejected",rev:2,loss:"Late Delivery"},
+];
+let VISITS=[
+ {id:"v1",date:"27 Oct",time:"10:30",type:"Site Visit",acc:"a1",proj:"p1",by:"NS",dur:"45 min",outcome:"Need revised quotation for HDPE pipes; consultant approval awaited for valve make",photos:4,gps:"Vadodara Metro Depot site",status:"done"},
+ {id:"v2",date:"27 Oct",time:"12:15",type:"Office Visit",acc:"a3",proj:"p3",by:"RP",dur:"30 min",outcome:"PO for SS valves expected this week; existing vendor facing delays",photos:0,gps:"Nandesari plant office",status:"done"},
+ {id:"v3",date:"27 Oct",time:"15:00",type:"Technical Meeting",acc:"a2",proj:"p2",by:"KM",dur:"—",outcome:"",photos:0,gps:"",status:"planned"},
+ {id:"v4",date:"27 Oct",time:"16:30",type:"Follow-up Visit",acc:"a4",proj:"p4",by:"PD",dur:"—",outcome:"",photos:0,gps:"",status:"planned"},
+ {id:"v5",date:"26 Oct",time:"11:00",type:"Complaint Visit",acc:"a5",proj:null,by:"IK",dur:"40 min",outcome:"Leakage at 2 flush valves – replacement agreed",photos:3,gps:"Adajan, Surat",status:"done"},
+ {id:"v6",date:"26 Oct",time:"14:00",type:"Site Visit",acc:"a6",proj:"p5",by:"RP",dur:"60 min",outcome:"Tender docs out mid-Nov; requirement expected next month",photos:2,gps:"Dahod camp",status:"done"},
+ {id:"v7",date:"28 Oct",time:"10:00",type:"Site Visit",acc:"a2",proj:"p2",by:"KM",dur:"—",outcome:"",photos:0,gps:"",status:"planned"},
+];
+let TASKS=[
+ {id:"t1",act:"Send revised HDPE quotation (rev 3)",acc:"a1",due:"Today",bucket:"today",own:"NS",src:"Visit · 27 Oct",done:false},
+ {id:"t2",act:"Arrange butterfly valve sample for consultant",acc:"a1",due:"30 Oct",bucket:"week",own:"NS",src:"Visit · 27 Oct",done:false},
+ {id:"t3",act:"Call Kavita Rao for PO confirmation",acc:"a3",due:"Today",bucket:"today",own:"RP",src:"Visit · 27 Oct",done:false},
+ {id:"t4",act:"Product demo – concealed cisterns",acc:"a2",due:"Fri 30 Oct",bucket:"week",own:"KM",src:"Opportunity o3",done:false},
+ {id:"t5",act:"Dispatch replacement flush valves",acc:"a5",due:"25 Oct",bucket:"overdue",own:"IK",src:"Complaint CMP-118",done:false},
+ {id:"t6",act:"Collect tender documents – Dahod pipeline",acc:"a6",due:"Next week",bucket:"later",own:"RP",src:"Visit · 26 Oct",done:false},
+ {id:"t7",act:"Follow up on UPVC fittings quotation",acc:"a4",due:"24 Oct",bucket:"overdue",own:"PD",src:"Quotation QT-26-0430",done:false},
+];
+let COMPLAINTS=[
+ {id:"CMP-118",date:"25 Oct",acc:"a5",product:"Flush valves (concealed)",type:"Leakage",root:"Faulty O-ring batch",status:"In Progress",own:"IK"},
+ {id:"CMP-116",date:"19 Oct",acc:"a1",product:"HDPE pipe 160 mm",type:"Short Supply",root:"Dispatch count error",status:"Resolved",own:"NS"},
+ {id:"CMP-115",date:"15 Oct",acc:"a2",product:"CPVC elbows 25 mm",type:"Wrong Material",root:"SDR mismatch on picking",status:"Resolved",own:"KM"},
+ {id:"CMP-112",date:"08 Oct",acc:"a6",product:"GI pipes 80 mm",type:"Delayed Delivery",root:"Transporter delay",status:"Open",own:"RP"},
+ {id:"CMP-109",date:"30 Sep",acc:"a3",product:"Safety goggles",type:"Damage",root:"—",status:"Open",own:"RP"},
+];
+const COMP=[
+ {name:"Astral",brands:"CPVC / UPVC pipes & fittings",price:"3–5% below us",lead:"5–7 days",str:"Strong consultant approvals, brand pull",weak:"Credit terms rigid",seen:9},
+ {name:"Supreme",brands:"UPVC / HDPE pipes",price:"At par",lead:"7–10 days",str:"Wide HDPE range",weak:"Slow on small orders",seen:6},
+ {name:"Finolex",brands:"UPVC / CPVC pipes",price:"2% below us",lead:"7 days",str:"Price on bulk",weak:"Limited fittings stock locally",seen:5},
+ {name:"Ashirvad",brands:"CPVC plumbing",price:"At par",lead:"5 days",str:"Plumber network",weak:"Industrial range thin",seen:4},
+ {name:"Prince",brands:"UPVC / SWR",price:"6% below us",lead:"10 days",str:"Lowest price",weak:"Quality complaints on site",seen:3},
+ {name:"Jaquar",brands:"Faucets, showers, sanitaryware",price:"8–12% above us",lead:"15–20 days",str:"Architect specification",weak:"Long lead time",seen:7},
+ {name:"Kohler",brands:"Premium sanitaryware",price:"20% above us",lead:"20–30 days",str:"Premium projects",weak:"Price, lead time",seen:2},
+ {name:"Hindware",brands:"Sanitaryware, faucets",price:"At par",lead:"10 days",str:"Range depth",weak:"After-sales slow",seen:5},
+];
+const CATS={Piping:["CPVC","UPVC","HDPE","GI Pipes","MS Pipes","SS Pipes"],Fittings:["Elbows","Tees","Reducers","Couplers","Flanges"],Valves:["Butterfly","Gate","Ball","Globe"],Safety:["Helmets","Safety Vests","Gloves","Goggles","Shoes"],"Plumbing Fixtures":["Water Closets","Wash Basins","Faucets","Showers","Flush Systems"]};
+const INTEREST={a1:{Piping:3,Fittings:2,Valves:3,Safety:2,"Plumbing Fixtures":1},a2:{Piping:2,Fittings:2,Valves:0,Safety:1,"Plumbing Fixtures":3},a3:{Piping:2,Fittings:1,Valves:3,Safety:3,"Plumbing Fixtures":0},a4:{Piping:2,Fittings:3,Valves:1,Safety:0,"Plumbing Fixtures":2},a5:{Piping:1,Fittings:1,Valves:0,Safety:0,"Plumbing Fixtures":3},a6:{Piping:3,Fittings:1,Valves:2,Safety:1,"Plumbing Fixtures":0}};
+const TERR=[["Vadodara",8.4,11,22,5],["Ahmedabad",6.9,9,18,4],["Surat",2.1,6,14,2],["Mumbai",9.6,8,19,3],["Pune",3.8,7,15,3]]; // pipeline Cr? (₹L won, open opps, visits, quotes)
+
+/* ============ HELPERS ============ */
+const $=s=>document.querySelector(s);
+const acc=id=>ACC.find(a=>a.id===id)||{name:"—"};
+const proj=id=>PROJ.find(p=>p.id===id)||{name:"—"};
+const ico=n=>`<svg class="i"><use href="#i-${n}"/></svg>`;
+function inr(n){if(n>=1e7)return"₹"+(n/1e7).toFixed(2).replace(/\.?0+$/,"")+" Cr";if(n>=1e5)return"₹"+(n/1e5).toFixed(1).replace(/\.0$/,"")+" L";return"₹"+n.toLocaleString("en-IN")}
+const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),2600)}
+const rank=r=>`<span class="rank rank-${r}" title="${r} customer">${r}</span>`;
+const roleBadge=r=>`<span class="badge ${({"Decision Maker":"b-ok",Approver:"b-warn",Influencer:"b-info","End User":"b-grey"})[r]}">${r}</span>`;
+const qBadge=s=>`<span class="badge ${({Submitted:"b-info","Under Review":"b-warn",Revised:"b-warn",Approved:"b-ok",Rejected:"b-bad"})[s]}">${s}</span>`;
+const cBadge=s=>`<span class="badge ${({Open:"b-bad","In Progress":"b-warn",Resolved:"b-ok"})[s]}">${s}</span>`;
+const stBadge=s=>`<span class="badge ${s==="Won"?"b-ok":s==="Lost"?"b-bad":PROB[s]>=60?"b-warn":"b-info"}">${s} · ${PROB[s]}%</span>`;
+const page=(title,sub,actions="",crumb="")=>`<div class="page-head"><div>${crumb?`<div class="crumbs">${crumb}</div>`:""}<h1>${title}</h1>${sub?`<p>${sub}</p>`:""}</div><div class="row">${actions}</div></div>`;
+const openOpps=()=>OPPS.filter(o=>o.stage!=="Won"&&o.stage!=="Lost");
+
+/* ============ NAV ============ */
+const NAV=[
+ ["Overview",[["dashboard","Dashboard","home"],["mobile","Field app (mobile)","phone"]]],
+ ["Customers",[["accounts","Accounts","building"],["contacts","Contacts","users"],["projects","Projects","crane"]]],
+ ["Sales",[["visits","Visits","pin"],["pipeline","Opportunities","funnel"],["quotations","Quotations","doc"],["followups","Follow-ups","check",()=>TASKS.filter(t=>!t.done&&(t.bucket==="today"||t.bucket==="overdue")).length]]],
+ ["Service & insight",[["complaints","Complaints","alert",()=>COMPLAINTS.filter(c=>c.status!=="Resolved").length],["interest","Product interest","grid"],["competitors","Competitor intel","eye"]]],
+ ["Prototype",[["about","Screen index & doc control","info"]]],
+];
+function renderNav(cur){
+ $("#nav").innerHTML=NAV.map(([g,items])=>`<div class="nav-label">${g}</div>`+items.map(([r,l,i,c])=>{const n=c?c():0;return`<a href="#/${r}" class="${cur===r?"active":""}" ${cur===r?'aria-current="page"':""}>${ico(i)}${l}${n?`<span class="count">${n}</span>`:""}</a>`}).join("")).join("");
+ const b=[["dashboard","Home","home"],["visits","Visits","pin"],["log-visit","Log visit","plus"],["pipeline","Pipeline","funnel"],["followups","Tasks","check"]];
+ $("#bnav").innerHTML=b.map(([r,l,i])=>`<a href="#/${r}" class="${r==="log-visit"?"fab":""} ${cur===r?"active":""}">${ico(i)}${l}</a>`).join("");
+}
+
+/* ============ SCREENS ============ */
+const S={};
+let dashTab="daily";
+S.dashboard=()=>{
+ const open=openOpps(),pipe=sum(open.map(o=>o.val)),weighted=open.reduce((a,o)=>a+o.val*PROB[o.stage]/100,0);
+ const won=OPPS.filter(o=>o.stage==="Won"),lost=OPPS.filter(o=>o.stage==="Lost");
+ const done=VISITS.filter(v=>v.date==="27 Oct"&&v.status==="done").length,planned=VISITS.filter(v=>v.date==="27 Oct"&&v.status==="planned").length;
+ const daily=`<div class="grid g4">
+   ${kpi("Visits done today",done,"+1 vs yesterday","up")}${kpi("Visits planned",planned,"2 field reps out","")}
+   ${kpi("New leads",3,"2 from site visits","up")}${kpi("Quotations sent",2,"₹4.99 L value","")}</div>
+  <div class="grid g-main" style="margin-top:16px">
+   <div class="card"><h3>${ico("pin")}Today's visits <a class="more" href="#/visits">All visits →</a></h3>${VISITS.filter(v=>v.date==="27 Oct").map(visitRow).join("")}</div>
+   <div class="card"><h3>${ico("check")}Due & overdue follow-ups <a class="more" href="#/followups">Open →</a></h3>${TASKS.filter(t=>!t.done&&(t.bucket==="today"||t.bucket==="overdue")).map(taskRow).join("")}</div>
+  </div>`;
+ const funnel=STAGES.filter(s=>s[0]!=="Lost").map(([s])=>{const v=sum(OPPS.filter(o=>o.stage===s).map(o=>o.val));return`<div class="hbar"><span>${s}</span><div class="bar"><i style="width:${Math.max(2,v/4300000*100)}%"></i></div><span class="num b">${inr(v)}</span></div>`}).join("");
+ const monthly=`<div class="grid g4">
+   ${kpi("Open pipeline",inr(pipe),open.length+" opportunities","")}${kpi("Weighted forecast",inr(weighted),"by stage probability","")}
+   ${kpi("Sales won (Oct)",inr(sum(won.map(o=>o.val))+3400000),"+12% vs Sep","up")}${kpi("Conversion ratio","38%","Won ÷ (Won + Lost), last 90 days","up")}</div>
+  <div class="grid g2" style="margin-top:16px">
+   <div class="card"><h3>${ico("funnel")}Pipeline by stage</h3>${funnel}</div>
+   <div class="card"><h3>${ico("alert")}Lost opportunities — reasons (90 days)</h3>
+    ${[["High Price",5],["Brand Preference",4],["Late Delivery",2],["Technical Non-compliance",1]].map(([r,n])=>`<div class="hbar"><span>${r}</span><div class="bar acc"><i style="width:${n*20}%"></i></div><span class="num b">${n} lost</span></div>`).join("")}
+    <p class="small muted" style="margin-top:10px">Lost this month: ${lost.map(o=>esc(o.name)+" ("+inr(o.val)+")").join(", ")}</p></div>
+  </div>`;
+ const mx=Math.max(...TERR.map(t=>t[1]));
+ const terr=`<div class="tbl-wrap"><table><thead><tr><th>Territory</th><th>Sales won (YTD)</th><th></th><th class="num">Open opps</th><th class="num">Visits (Oct)</th><th class="num">Quotes (Oct)</th></tr></thead><tbody>
+  ${TERR.map(([n,w,o,v,q])=>`<tr><td class="b">${n}</td><td class="num b">₹${w} Cr</td><td style="min-width:140px"><div class="bar"><i style="width:${w/mx*100}%"></i></div></td><td class="num">${o}</td><td class="num">${v}</td><td class="num">${q}</td></tr>`).join("")}
+  </tbody></table></div>
+  <div class="grid g3" style="margin-top:16px">
+   <div class="card">${kpi("Top territory","Mumbai","₹9.6 Cr won YTD","up")}</div>
+   <div class="card">${kpi("Most visits per order","Surat","14 visits → 2 orders","down")}</div>
+   <div class="card">${kpi("Fastest quote turnaround","Vadodara","1.8 days RFQ → quote","up")}</div></div>`;
+ return page("Sales dashboard","Tuesday, 27 Oct 2026 · Rahul Patel (Sales Manager)",`<a class="btn btn-primary" href="#/log-visit">${ico("plus")}Log visit</a>`)+
+  `<div class="tabs" role="tablist" style="margin-bottom:16px">${[["daily","Daily"],["monthly","Monthly"],["territory","Territory"]].map(([k,l])=>`<button role="tab" aria-selected="${dashTab===k}" class="${dashTab===k?"on":""}" onclick="dashTab='${k}';render()">${l}</button>`).join("")}</div>`+
+  ({daily,monthly,territory:terr})[dashTab];
+};
+function kpi(l,v,d,c){return`<div class="card kpi"><span class="lbl">${l}</span><span class="val">${v}</span><span class="delta ${c}">${d}</span></div>`.replace('class="card kpi"',l?'class="card kpi"':'class="kpi"')}
+function visitRow(v){const ic={"Site Visit":"crane","Office Visit":"building","Follow-up Visit":"cal","Technical Meeting":"users","Complaint Visit":"alert"}[v.type];
+ return`<div class="list-item"><div class="li-ico">${ico(ic)}</div><div class="li-main"><div class="t">${esc(acc(v.acc).name)} <span class="muted small">· ${v.type}</span></div>
+ <div class="s">${v.date} ${v.time} · ${TEAM[v.by]}${v.proj?" · "+esc(proj(v.proj).name):""}</div>${v.outcome?`<div class="small" style="margin-top:3px">${esc(v.outcome)}</div>`:""}</div>
+ ${v.status==="done"?`<span class="badge b-ok">Done${v.photos?" · "+v.photos+" photos":""}</span>`:`<a class="btn btn-outline btn-sm" href="#/log-visit/${v.id}">Check in</a>`}</div>`}
+function taskRow(t){return`<div class="list-item"><button class="li-ico" aria-label="Mark done" onclick="doneTask('${t.id}')">${t.done?ico("check"):""}</button><div class="li-main"><div class="t" style="${t.done?"text-decoration:line-through;opacity:.6":""}">${esc(t.act)}</div><div class="s">${esc(acc(t.acc).name)} · ${TEAM[t.own]} · from ${t.src}</div></div><span class="badge ${t.bucket==="overdue"?"b-bad":t.bucket==="today"?"b-warn":"b-info"}">${t.bucket==="overdue"?"Overdue · ":""}${t.due}</span></div>`}
+function doneTask(id){const t=TASKS.find(x=>x.id===id);t.done=!t.done;toast(t.done?"Follow-up marked done":"Follow-up reopened");render()}
+
+let accFilter="All";
+S.accounts=()=>{
+ const types=["All",...new Set(ACC.map(a=>a.type))];
+ const list=ACC.filter(a=>accFilter==="All"||a.type===accFilter).filter(matchQ);
+ return page("Accounts",ACC.length+" customer companies · ranked A / B / C",`<button class="btn btn-outline" onclick="toast('Opens New Account form')">${ico("plus")}New account</button>`)+
+ `<div class="chips" style="margin-bottom:14px">${types.map(t=>`<button class="chip ${accFilter===t?"on":""}" onclick="accFilter='${t}';render()">${t}</button>`).join("")}</div>
+ <div class="tbl-wrap"><table><thead><tr><th>Rank</th><th>Company</th><th>Customer type</th><th>Territory</th><th class="num">Credit limit</th><th>Payment terms</th><th class="num">12-mo purchases</th><th class="num">Open opps</th></tr></thead><tbody>
+ ${list.map(a=>`<tr class="click" onclick="go('account/${a.id}'"><td>${rank(a.rank)}</td><td><a class="b" href="#/account/${a.id}">${esc(a.name)}</a><div class="small muted">${a.ind}</div></td><td>${a.type}</td><td>${a.terr}</td><td class="num">${inr(a.credit)}</td><td>${a.terms}</td><td class="num b">${inr(sum(a.buy))}</td><td class="num">${openOpps().filter(o=>o.acc===a.id).length}</td></tr>`).join("")||`<tr><td colspan="8" class="empty">No accounts match.</td></tr>`}
+ </tbody></table></div>`;
+};
+function matchQ(a){const q=($("#q").value||"").toLowerCase();return!q||JSON.stringify(a).toLowerCase().includes(q)}
+
+let accTab="overview";
+S.account=id=>{
+ const a=ACC.find(x=>x.id===id);if(!a)return`<div class="empty">Account not found.</div>`;
+ const cs=CONTACTS.filter(c=>c.acc===id),ps=PROJ.filter(p=>p.acc===id),os=OPPS.filter(o=>o.acc===id),qs=QUOTES.filter(q=>q.acc===id),cm=COMPLAINTS.filter(c=>c.acc===id),vs=VISITS.filter(v=>v.acc===id);
+ const tot=sum(a.buy),mx=Math.max(...Object.values(a.buy));
+ const bought=Object.keys(a.buy).map(k=>k==="Pipes"?"Piping":k);
+ const cross=Object.keys(CATS).filter(c=>!bought.includes(c));
+ const tabs={
+  overview:`<div class="grid g-main"><div class="stack">
+    <div class="card"><h3>${ico("chart")}Buying history — last 12 months</h3>
+     <div class="grid g3" style="margin-bottom:12px"><div class="kpi"><span class="lbl">Value purchased</span><span class="val">${inr(tot)}</span></div><div class="kpi"><span class="lbl">Frequency</span><span class="val" style="font-size:18px">${a.freq}</span></div><div class="kpi"><span class="lbl">Outstanding opportunities</span><span class="val" style="font-size:18px">${inr(sum(openOpps().filter(o=>o.acc===id).map(o=>o.val)))}</span></div></div>
+     ${Object.entries(a.buy).sort((x,y)=>y[1]-x[1]).map(([k,v])=>`<div class="hbar"><span>${k}</span><div class="bar"><i style="width:${v/mx*100}%"></i></div><span class="num b">${inr(v)}</span></div>`).join("")}
+     ${cross.length?`<div class="gps" style="margin-top:12px;background:var(--warn-bg);color:var(--warn)">${ico("info")}Cross-sell: no purchases yet in ${cross.join(", ")}</div>`:""}</div>
+    <div class="card"><h3>${ico("pin")}Recent visits</h3>${vs.map(visitRow).join("")||`<div class="empty">No visits logged yet.</div>`}</div>
+   </div><div class="stack">
+    <div class="card"><h3>${ico("building")}Company details</h3><dl class="dl">
+     <dt>Industry</dt><dd>${a.ind}</dd><dt>Customer type</dt><dd>${a.type}</dd><dt>GST number</dt><dd>${a.gst}</dd><dt>Website</dt><dd>${a.web}</dd><dt>Annual turnover</dt><dd>${a.turnover}</dd>
+     <dt>Credit limit</dt><dd>${inr(a.credit)}</dd><dt>Payment terms</dt><dd>${a.terms}</dd><dt>Territory</dt><dd>${a.terr}</dd><dt>Branches</dt><dd>${a.branches.join(" · ")}</dd><dt>Account owner</dt><dd>${TEAM[a.owner]}</dd></dl></div>
+    <div class="card"><h3>${ico("users")}Key contacts <a class="more" href="#" onclick="accTab='contacts';render();return false">All →</a></h3>${cs.slice(0,3).map(contactRow).join("")||`<div class="empty">No contacts.</div>`}</div>
+   </div></div>`,
+  contacts:`<div class="card">${cs.map(contactRow).join("")||`<div class="empty">No contacts yet. Scan a business card from the field app to add one.</div>`}</div>`,
+  projects:projTable(ps),
+  opportunities:oppTable(os),
+  quotations:quoteTable(qs),
+  complaints:compTable(cm),
+ };
+ return page(`${rank(a.rank)} ${esc(a.name)}`,`${a.type} · ${a.terr}`,`<a class="btn btn-outline" href="#/log-visit">${ico("pin")}Log visit</a><button class="btn btn-primary" onclick="toast('Opens New Opportunity form, pre-filled with this account')">${ico("plus")}Opportunity</button>`,`<a href="#/accounts">Accounts</a> / ${esc(a.name)}`)+
+ `<div class="tabs" style="margin-bottom:16px">${Object.keys(tabs).map(k=>`<button class="${accTab===k?"on":""}" onclick="accTab='${k}';render()">${k[0].toUpperCase()+k.slice(1)}${({contacts:cs,projects:ps,opportunities:os,quotations:qs,complaints:cm})[k]?` (${({contacts:cs,projects:ps,opportunities:os,quotations:qs,complaints:cm})[k].length})`:""}</button>`).join("")}</div>`+tabs[accTab];
+};
+function contactRow(c){return`<div class="list-item"><div class="avatar" style="width:36px;height:36px">${c.name.split(" ").map(w=>w[0]).slice(0,2).join("")}</div><div class="li-main"><div class="t">${esc(c.name)} ${roleBadge(c.role)}</div><div class="s">${c.desig} · ${c.dept} · ${c.mob}</div></div><button class="icon-btn" aria-label="WhatsApp ${esc(c.name)}" onclick="toast('Opens WhatsApp chat with ${esc(c.name)}')">${ico("wa")}</button></div>`}
+
+let roleF="All";
+S.contacts=()=>{
+ const roles=["All","Decision Maker","Approver","Influencer","End User"];
+ const list=CONTACTS.filter(c=>roleF==="All"||c.role===roleF).filter(matchQ);
+ return page("Contacts","Multiple people per company — tagged by buying role, because the sales approach differs for each",`<button class="btn btn-outline" onclick="go('mobile'">${ico("card")}Scan business card</button><button class="btn btn-primary" onclick="toast('Opens New Contact form')">${ico("plus")}New contact</button>`)+
+ `<div class="chips" style="margin-bottom:14px">${roles.map(r=>`<button class="chip ${roleF===r?"on":""}" onclick="roleF='${r}';render()">${r}</button>`).join("")}</div>
+ <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Company</th><th>Designation</th><th>Department</th><th>Buying role</th><th>Mobile / WhatsApp</th><th>Email</th></tr></thead><tbody>
+ ${list.map(c=>`<tr><td class="b">${esc(c.name)}</td><td><a href="#/account/${c.acc}">${esc(acc(c.acc).name)}</a></td><td>${c.desig}</td><td>${c.dept}</td><td>${roleBadge(c.role)}</td><td>${c.mob}</td><td class="small">${c.email}</td></tr>`).join("")||`<tr><td colspan="7" class="empty">No contacts match.</td></tr>`}</tbody></table></div>`;
+};
+
+function projTable(ps){return`<div class="tbl-wrap"><table><thead><tr><th>Project</th><th>Customer</th><th>Location</th><th>Current stage</th><th>Timeline</th><th class="num">Est. material value</th><th class="num">Open opps</th></tr></thead><tbody>
+ ${ps.map(p=>`<tr class="click" onclick="go('project/${p.id}'"><td><a class="b" href="#/project/${p.id}">${esc(p.name)}</a><div class="small muted">${p.type}</div></td><td>${esc(acc(p.acc).name)}</td><td>${p.loc}</td><td><span class="badge ${p.stage==="Tendering"?"b-grey":p.stage==="Operational"?"b-ok":"b-warn"}">${p.stage}</span></td><td class="small">${p.start} → ${p.end}</td><td class="num b">${inr(sum(p.pot))}</td><td class="num">${openOpps().filter(o=>o.proj===p.id).length}</td></tr>`).join("")||`<tr><td colspan="7" class="empty">No projects linked yet.</td></tr>`}</tbody></table></div>`}
+S.projects=()=>{
+ const tot=sum(PROJ.map(p=>sum(p.pot)));
+ const byStage=PROJ_STAGES.map(s=>[s,PROJ.filter(p=>p.stage===s)]);
+ return page("Projects","Every visit links to a project — this is where forecast pipeline becomes visible",`<button class="btn btn-primary" onclick="toast('Opens New Project form')">${ico("plus")}New project</button>`)+
+ `<div class="grid g4" style="margin-bottom:16px">${kpi("Active projects",PROJ.length,"across 5 territories","")}${kpi("Est. material potential",inr(tot),"sum of category estimates","")}${kpi("In MEP / Finishing",PROJ.filter(p=>["MEP Work","Finishing"].includes(p.stage)).length,"buying window open now","up")}${kpi("In tendering",PROJ.filter(p=>p.stage==="Tendering").length,"get specified early","")}</div>
+ <div class="card" style="margin-bottom:16px"><h3>${ico("crane")}Projects by stage</h3><div class="stage-track">${byStage.map(([s,l])=>`<span class="${l.length?"cur":""}">${s}<br>${l.length} · ${inr(sum(l.map(p=>sum(p.pot))))}</span>`).join("")}</div></div>`+projTable(PROJ.filter(matchQ));
+};
+S.project=id=>{
+ const p=PROJ.find(x=>x.id===id);if(!p)return`<div class="empty">Project not found.</div>`;
+ const si=PROJ_STAGES.indexOf(p.stage),tot=sum(p.pot),mx=Math.max(...Object.values(p.pot));
+ return page(esc(p.name),`${p.type} · ${p.loc}`,`<a class="btn btn-outline" href="#/log-visit">${ico("pin")}Log site visit</a><button class="btn btn-primary" onclick="toast('Opens New Opportunity form, linked to this project')">${ico("plus")}Opportunity</button>`,`<a href="#/projects">Projects</a> / ${esc(p.name)}`)+
+ `<div class="card" style="margin-bottom:16px"><h3>Project stage</h3><div class="stage-track">${PROJ_STAGES.map((s,i)=>`<span class="${i<si?"done":i===si?"cur":""}">${s}</span>`).join("")}</div></div>
+ <div class="grid g-main"><div class="stack">
+  <div class="card"><h3>${ico("chart")}Opportunity potential by category <span class="more" style="color:var(--heading)">${inr(tot)}</span></h3>
+   <div class="tbl-wrap" style="border:none"><table><thead><tr><th>Category</th><th class="num">Potential value</th><th style="width:40%"></th><th>Status</th></tr></thead><tbody>
+   ${Object.entries(p.pot).map(([k,v])=>{const o=OPPS.find(x=>x.proj===id&&(x.cat===k||k.startsWith(x.cat)||x.cat.startsWith(k.split(" ")[0])));return`<tr><td class="b">${k}</td><td class="num b">${inr(v)}</td><td><div class="bar"><i style="width:${v/mx*100}%"></i></div></td><td>${o?stBadge(o.stage):`<button class="btn btn-outline btn-sm" onclick="toast('Opportunity created for ${k}')">Create opportunity</button>`}</td></tr>`}).join("")}
+   </tbody></table></div></div>
+  ${oppTable(OPPS.filter(o=>o.proj===id))}
+  <div class="card"><h3>${ico("pin")}Visit history</h3>${VISITS.filter(v=>v.proj===id).map(visitRow).join("")||`<div class="empty">No visits yet.</div>`}</div>
+ </div><div class="stack">
+  <div class="card"><h3>${ico("info")}Project details</h3><dl class="dl"><dt>Customer</dt><dd><a href="#/account/${p.acc}">${esc(acc(p.acc).name)}</a></dd><dt>Consultant</dt><dd>${p.consultant}</dd><dt>Contractor</dt><dd>${p.contractor}</dd><dt>Location</dt><dd>${p.loc}</dd><dt>Start date</dt><dd>${p.start}</dd><dt>Expected completion</dt><dd>${p.end}</dd><dt>Est. material value</dt><dd>${inr(tot)}</dd></dl></div>
+  <div class="card"><h3>${ico("users")}People on this project</h3>${CONTACTS.filter(c=>c.acc===p.acc).map(contactRow).join("")||`<div class="empty">Add the consultant and site team.</div>`}</div>
+ </div></div>`;
+};
+
+let visitF="All";
+S.visits=()=>{
+ const types=["All","Site Visit","Office Visit","Follow-up Visit","Technical Meeting","Complaint Visit"];
+ const list=VISITS.filter(v=>visitF==="All"||v.type===visitF).filter(matchQ);
+ const plan=list.filter(v=>v.status==="planned"),done=list.filter(v=>v.status==="done");
+ return page("Visits","Field activity — GPS-tagged, with photos and outcomes",`<button class="btn btn-outline" onclick="toast('Opens Plan Visit (calendar)')">${ico("cal")}Plan visit</button><a class="btn btn-primary" href="#/log-visit">${ico("plus")}Log visit</a>`)+
+ `<div class="chips" style="margin-bottom:14px">${types.map(t=>`<button class="chip ${visitF===t?"on":""}" onclick="visitF='${t}';render()">${t}</button>`).join("")}</div>
+ <div class="grid g2"><div class="card"><h3>${ico("cal")}Planned (${plan.length})</h3>${plan.map(visitRow).join("")||`<div class="empty">Nothing planned.</div>`}</div>
+ <div class="card"><h3>${ico("check")}Completed (${done.length})</h3>${done.map(visitRow).join("")||`<div class="empty">No completed visits.</div>`}</div></div>`;
+};
+
+/* Log visit — the 2-minute mobile form */
+const OUTCOMES=[["Need quotation","Send quotation","Tomorrow"],["Requirement expected next month","Follow-up call","In 3 weeks"],["Existing vendor facing delays","Share stock & delivery commitment","Today"],["Consultant approval awaited","Send technical submittal to consultant","3 days"],["Sample requested","Arrange sample","3 days"],["Demo requested","Product demo","Friday"]];
+let LV={type:"Site Visit",topics:["Current Requirement"],out:[],photos:1,rec:false,acc:"a1"};
+S["log-visit"]=pid=>{
+ const v=pid&&VISITS.find(x=>x.id===pid);if(v&&LV._from!==pid){LV={...LV,acc:v.acc,type:v.type,_from:pid}}
+ const actions=LV.out.map(o=>OUTCOMES.find(x=>x[0]===o));
+ return page("Log visit","Designed to be finished in under 2 minutes on a phone",`<span class="badge b-info">${ico("cal")} 27 Oct 2026 · ${new Date().toTimeString().slice(0,5)}</span>`,`<a href="#/visits">Visits</a> / Log visit`)+
+ `<div class="grid g-main"><div class="card">
+  <div class="grid g2"><div class="field"><label for="lv-acc">Account</label><select id="lv-acc" onchange="LV.acc=this.value;render()">${ACC.map(a=>`<option value="${a.id}" ${LV.acc===a.id?"selected":""}>${esc(a.name)}</option>`).join("")}</select></div>
+  <div class="field"><label for="lv-proj">Project</label><select id="lv-proj">${PROJ.filter(p=>p.acc===LV.acc).map(p=>`<option>${esc(p.name)}</option>`).join("")}<option>+ New project…</option></select></div></div>
+  <div class="field"><label>Visit type</label><div class="chips">${["Site Visit","Office Visit","Follow-up Visit","Technical Meeting","Complaint Visit"].map(t=>`<button class="chip ${LV.type===t?"on":""}" onclick="LV.type='${t}';render()">${t}</button>`).join("")}</div></div>
+  <div class="grid g2"><div class="field"><label>Location (auto)</label><div class="gps">${ico("pin")}${({Vadodara:"22.31° N, 73.18° E",Ahmedabad:"23.02° N, 72.57° E",Surat:"21.17° N, 72.83° E",Mumbai:"19.20° N, 72.97° E",Pune:"18.59° N, 73.74° E"})[acc(LV.acc).terr]} · ${esc(acc(LV.acc).terr)}</div></div>
+  <div class="field"><label for="lv-dur">Duration</label><select id="lv-dur"><option>15 min</option><option selected>30 min</option><option>45 min</option><option>1 hr+</option></select></div></div>
+  <div class="field"><label>Site photos</label><div class="photo-tiles">${Array.from({length:LV.photos}).map(()=>`<div class="has">${ico("cam")}</div>`).join("")}<button onclick="LV.photos=Math.min(6,LV.photos+1);render()" aria-label="Add photo"><div>${ico("plus")}</div></button></div></div>
+  <div class="field"><label>Discussion topics</label><div class="chips">${["Current Requirement","Upcoming Requirement","Competitor Material Used","Tender Information","Quality Issues","Pricing Issues"].map(t=>`<button class="chip ${LV.topics.includes(t)?"on":""}" onclick="tog(LV.topics,'${t}')">${t}</button>`).join("")}</div></div>
+  ${LV.topics.includes("Current Requirement")?`<div class="grid g2"><div class="field"><label>Product category</label><select>${Object.keys(CATS).map(c=>`<option>${c}</option>`).join("")}</select></div><div class="field"><label>Requirement</label><input placeholder="e.g. UPVC pipes 110 mm, ~600 m"></div></div>`:""}
+  ${LV.topics.includes("Competitor Material Used")?`<div class="grid g2"><div class="field"><label>Competitor brand seen on site</label><select>${COMP.map(c=>`<option>${c.name}</option>`).join("")}</select></div><div class="field"><label>Their price / lead time (if known)</label><input placeholder="e.g. 4% lower, 7 days"></div></div>`:""}
+  ${LV.topics.includes("Tender Information")?`<div class="field"><label>Tender details</label><input placeholder="Tender no., due date, estimated quantity"></div>`:""}
+  <div class="field"><label>Notes</label><div class="rec ${LV.rec?"on":""}"><button onclick="LV.rec=!LV.rec;render()" aria-label="${LV.rec?"Stop":"Record"} voice note">${ico("mic")}</button><span class="small muted">${LV.rec?"Recording… tap to stop (auto-transcribed)":"Tap to record a voice note, or type below"}</span></div><textarea style="margin-top:8px" placeholder="Anything else worth remembering"></textarea></div>
+  <div class="field"><label>Visit outcome</label><div class="chips">${OUTCOMES.map(([o])=>`<button class="chip ${LV.out.includes(o)?"on":""}" onclick="tog(LV.out,'${o}')">${o}</button>`).join("")}</div></div>
+  <div class="row" style="justify-content:flex-end;margin-top:6px"><a class="btn btn-outline" href="#/visits">Cancel</a><button class="btn btn-primary" onclick="saveVisit()">${ico("check")}Save visit</button></div>
+ </div>
+ <div class="stack"><div class="card next-actions"><h3>${ico("cal")}Next actions — created automatically</h3>
+  ${actions.length?actions.map(([o,a,d])=>`<div class="list-item"><div class="li-ico">${ico("check")}</div><div class="li-main"><div class="t">${a}</div><div class="s">from “${o}”</div></div><span class="badge b-warn">${d}</span></div>`).join(""):`<div class="empty">Pick a visit outcome — follow-ups with due dates and reminders appear here.</div>`}</div>
+  <div class="card"><h3>${ico("building")}${esc(acc(LV.acc).name)}</h3><dl class="dl"><dt>Rank</dt><dd>${rank(acc(LV.acc).rank)}</dd><dt>Last 12 months</dt><dd>${inr(sum(acc(LV.acc).buy))}</dd><dt>Open opps</dt><dd>${openOpps().filter(o=>o.acc===LV.acc).length}</dd><dt>Open complaints</dt><dd>${COMPLAINTS.filter(c=>c.acc===LV.acc&&c.status!=="Resolved").length}</dd></dl></div></div></div>`;
+};
+function tog(arr,v){const i=arr.indexOf(v);i<0?arr.push(v):arr.splice(i,1);render()}
+function saveVisit(){
+ const id="v"+(VISITS.length+1);
+ VISITS.unshift({id,date:"27 Oct",time:new Date().toTimeString().slice(0,5),type:LV.type,acc:LV.acc,proj:(PROJ.find(p=>p.acc===LV.acc)||{}).id||null,by:"RP",dur:"30 min",outcome:LV.out.join("; ")||"Visit logged",photos:LV.photos,gps:"",status:"done"});
+ LV.out.forEach((o,i)=>{const x=OUTCOMES.find(y=>y[0]===o);TASKS.unshift({id:"t"+Date.now()+i,act:x[1],acc:LV.acc,due:x[2],bucket:x[2]==="Today"?"today":"week",own:"RP",src:"Visit · 27 Oct",done:false})});
+ if(document.body.classList.contains("is-offline")){$("#queued").textContent=+$("#queued").textContent+1}
+ toast(`Visit saved${LV.out.length?" · "+LV.out.length+" follow-up(s) created":""}${document.body.classList.contains("is-offline")?" · will sync when online":""}`);
+ LV={type:"Site Visit",topics:["Current Requirement"],out:[],photos:1,rec:false,acc:"a1"};go("visits");
+}
+
+let pipeView="board";
+function oppTable(os){return`<div class="tbl-wrap"><table><thead><tr><th>Opportunity</th><th>Project</th><th>Category</th><th>Stage · probability</th><th class="num">Expected revenue</th><th class="num">Weighted</th><th>Owner</th><th>Close</th></tr></thead><tbody>
+ ${os.map(o=>`<tr><td class="b">${esc(o.name)}${o.lost?`<div class="small down">Lost: ${o.lost}</div>`:""}</td><td><a href="#/project/${o.proj}">${esc(proj(o.proj).name)}</a></td><td>${o.cat}</td><td>${stBadge(o.stage)}</td><td class="num b">${inr(o.val)}</td><td class="num">${inr(o.val*PROB[o.stage]/100)}</td><td>${TEAM[o.own]}</td><td>${o.close}</td></tr>`).join("")||`<tr><td colspan="8" class="empty">No opportunities yet.</td></tr>`}</tbody></table></div>`}
+S.pipeline=()=>{
+ const open=openOpps();
+ return page("Opportunities",`${open.length} open · ${inr(sum(open.map(o=>o.val)))} pipeline · ${inr(open.reduce((a,o)=>a+o.val*PROB[o.stage]/100,0))} weighted forecast`,`<div class="tabs"><button class="${pipeView==="board"?"on":""}" onclick="pipeView='board';render()">Board</button><button class="${pipeView==="list"?"on":""}" onclick="pipeView='list';render()">List</button></div><button class="btn btn-primary" onclick="toast('Opens New Opportunity form')">${ico("plus")}New</button>`)+
+ (pipeView==="list"?oppTable(OPPS.filter(matchQ)):`<div class="kanban">${STAGES.map(([s,p])=>{const l=OPPS.filter(o=>o.stage===s).filter(matchQ);return`<div class="col"><div class="col-head">${s} <small>${p}% · ${inr(sum(l.map(o=>o.val)))}</small></div>
+ ${l.map(o=>`<div class="opp"><div class="t">${esc(o.name)}</div><div class="s">${esc(acc(o.acc).name)} · ${o.cat}</div><div class="row" style="justify-content:space-between"><span class="b">${inr(o.val)}</span><span class="small muted">${TEAM[o.own].split(" ")[0]} · ${o.close}</span></div>
+ ${s!=="Won"&&s!=="Lost"?`<div class="row" style="margin-top:8px"><button class="btn btn-outline btn-sm" onclick="moveOpp('${o.id}',1)">Advance →</button><button class="btn btn-sm" style="color:var(--bad)" onclick="loseOpp('${o.id}')">Mark lost</button></div>`:o.lost?`<div class="small down" style="margin-top:6px">Reason: ${o.lost}</div>`:""}</div>`).join("")||`<div class="small muted" style="padding:8px">No opportunities</div>`}</div>`}).join("")}</div>`);
+};
+function moveOpp(id){const o=OPPS.find(x=>x.id===id);const i=STAGES.findIndex(s=>s[0]===o.stage);o.stage=STAGES[Math.min(i+1,6)][0];toast(`Moved to ${o.stage} (${PROB[o.stage]}%)`);render()}
+function loseOpp(id){const r=["High Price","Brand Preference","Late Delivery","Technical Non-compliance"];const pick=prompt("Loss reason:\n"+r.map((x,i)=>i+1+". "+x).join("\n"),"1");if(!pick)return;const o=OPPS.find(x=>x.id===id);o.stage="Lost";o.lost=r[(+pick||1)-1]||r[0];toast("Marked lost · "+o.lost);render()}
+
+let qF="All";
+function quoteTable(qs){return`<div class="tbl-wrap"><table><thead><tr><th>Quotation no.</th><th>Customer / project</th><th>Products included</th><th>RFQ date</th><th>Submitted</th><th class="num">Value</th><th>Status</th><th>Loss reason</th></tr></thead><tbody>
+ ${qs.map(q=>`<tr><td class="b">${q.no}${q.rev?` <span class="small muted">rev ${q.rev}</span>`:""}</td><td><a href="#/account/${q.acc}">${esc(acc(q.acc).name)}</a><div class="small muted">${q.proj?esc(proj(q.proj).name):"No project linked"}</div></td><td class="small" style="max-width:260px">${q.items}</td><td>${q.rfq}</td><td>${q.sub}</td><td class="num b">${inr(q.val)}</td><td>${qBadge(q.status)}</td><td>${q.loss?`<span class="badge b-bad">${q.loss}</span>`:"—"}</td></tr>`).join("")||`<tr><td colspan="8" class="empty">No quotations.</td></tr>`}</tbody></table></div>`}
+S.quotations=()=>{
+ const st=["All","Submitted","Under Review","Revised","Approved","Rejected"];
+ const list=QUOTES.filter(q=>qF==="All"||q.status===qF).filter(matchQ);
+ const sent=sum(QUOTES.map(q=>q.val)),appr=sum(QUOTES.filter(q=>q.status==="Approved").map(q=>q.val));
+ return page("Quotations","RFQ → quotation → decision, with loss reasons tracked",`<button class="btn btn-primary" onclick="toast('Opens New Quotation (from opportunity or RFQ)')">${ico("plus")}New quotation</button>`)+
+ `<div class="grid g4" style="margin-bottom:16px">${kpi("Quoted (Sep–Oct)",inr(sent),QUOTES.length+" quotations","")}${kpi("Awaiting decision",QUOTES.filter(q=>["Submitted","Under Review","Revised"].includes(q.status)).length,"follow up within 3 days","")}${kpi("Approved",inr(appr),"1 quotation","up")}${kpi("Avg. RFQ → quote","2.6 days","target: 2 days","down")}</div>
+ <div class="chips" style="margin-bottom:14px">${st.map(s=>`<button class="chip ${qF===s?"on":""}" onclick="qF='${s}';render()">${s}${s!=="All"?" ("+QUOTES.filter(q=>q.status===s).length+")":""}</button>`).join("")}</div>`+quoteTable(list);
+};
+
+S.followups=()=>{
+ const g=[["overdue","Overdue"],["today","Today"],["week","This week"],["later","Later"]];
+ return page("Follow-ups","Every visit, quotation and complaint creates action items — reminders go out automatically",`<button class="btn btn-primary" onclick="toast('Opens New Follow-up')">${ico("plus")}New follow-up</button>`)+
+ `<div class="grid g2">${g.map(([k,l])=>{const t=TASKS.filter(x=>x.bucket===k).filter(matchQ);return`<div class="card"><h3>${l} <span class="badge ${k==="overdue"?"b-bad":k==="today"?"b-warn":"b-info"}">${t.filter(x=>!x.done).length}</span></h3>${t.map(taskRow).join("")||`<div class="empty">All clear.</div>`}</div>`}).join("")}</div>`;
+};
+
+let cF="All";
+function compTable(cs){return`<div class="tbl-wrap"><table><thead><tr><th>Complaint</th><th>Date</th><th>Customer</th><th>Product</th><th>Type</th><th>Root cause</th><th>Owner</th><th>Resolution</th></tr></thead><tbody>
+ ${cs.map(c=>`<tr><td class="b">${c.id}</td><td>${c.date}</td><td><a href="#/account/${c.acc}">${esc(acc(c.acc).name)}</a></td><td>${c.product}</td><td><span class="badge b-grey">${c.type}</span></td><td class="small">${c.root}</td><td>${TEAM[c.own]}</td><td>${cBadge(c.status)}</td></tr>`).join("")||`<tr><td colspan="8" class="empty">No complaints — good.</td></tr>`}</tbody></table></div>`}
+S.complaints=()=>{
+ const types=["Leakage","Damage","Short Supply","Wrong Material","Delayed Delivery"];
+ const list=COMPLAINTS.filter(c=>cF==="All"||c.status===cF).filter(matchQ);
+ return page("Complaints & service","Protects repeat business — every complaint has a root cause and an owner",`<button class="btn btn-primary" onclick="toast('Opens New Complaint form')">${ico("plus")}Register complaint</button>`)+
+ `<div class="grid g3" style="margin-bottom:16px">${kpi("Open",COMPLAINTS.filter(c=>c.status==="Open").length,"oldest: 27 days","down")}${kpi("In progress",COMPLAINTS.filter(c=>c.status==="In Progress").length,"","")}${kpi("Avg. resolution time","4.2 days","target: 3 days","down")}</div>
+ <div class="card" style="margin-bottom:16px"><h3>By complaint type (90 days)</h3>${types.map((t,i)=>`<div class="hbar"><span>${t}</span><div class="bar acc"><i style="width:${[40,20,30,25,45][i]}%"></i></div><span class="num b">${[4,2,3,2,5][i]}</span></div>`).join("")}</div>
+ <div class="chips" style="margin-bottom:14px">${["All","Open","In Progress","Resolved"].map(s=>`<button class="chip ${cF===s?"on":""}" onclick="cF='${s}';render()">${s}</button>`).join("")}</div>`+compTable(list);
+};
+
+S.interest=()=>{
+ const cats=Object.keys(CATS),lbl=["—","Low","Med","High"];
+ return page("Product interest","Category-wise interest per customer — spot buying patterns and cross-sell gaps")+
+ `<div class="tbl-wrap heat" style="margin-bottom:16px"><table><thead><tr><th>Customer</th>${cats.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>
+ ${ACC.map(a=>`<tr><td><a class="b" href="#/account/${a.id}">${esc(a.name)}</a> <span class="small muted">${a.type}</span></td>${cats.map(c=>{const l=INTEREST[a.id][c];return`<td><span class="cell l${l}" title="${c}: ${lbl[l]}">${lbl[l]}</span></td>`}).join("")}</tr>`).join("")}
+ </tbody></table></div>
+ <div class="grid g3">${cats.map(c=>`<div class="card"><h3>${c}</h3><div class="chips">${CATS[c].map(s=>`<span class="chip">${s}</span>`).join("")}</div></div>`).join("")}
+ <div class="card"><h3>${ico("info")}Cross-sell gaps</h3><p class="small">Narmada Chemicals buys valves and safety but no plumbing fixtures. GujRoads buys pipes but no fixtures. Konkan Buildcon has no valve business yet.</p></div></div>`;
+};
+
+S.competitors=()=>page("Competitor intelligence","Captured by the sales team during visits — pricing, lead time, strengths and weaknesses",`<button class="btn btn-primary" onclick="go('log-visit'">${ico("plus")}Add from visit</button>`)+
+ `<div class="tbl-wrap"><table><thead><tr><th>Competitor</th><th>Brand / range supplied</th><th>Pricing vs us</th><th>Delivery lead time</th><th>Strength</th><th>Weakness</th><th class="num">Seen at sites</th></tr></thead><tbody>
+ ${COMP.filter(matchQ).map(c=>`<tr><td class="b">${c.name}</td><td>${c.brands}</td><td><span class="badge ${/below/.test(c.price)?"b-bad":/above/.test(c.price)?"b-ok":"b-grey"}">${c.price}</span></td><td>${c.lead}</td><td class="small">${c.str}</td><td class="small">${c.weak}</td><td class="num b">${c.seen}</td></tr>`).join("")}
+ </tbody></table></div><p class="small muted" style="margin-top:10px">Sample entries for the prototype. Real values come from visit reports.</p>`;
+
+S.mobile=()=>page("Field app (mobile)","Mobile-first screens for the sales rep — offline-capable PWA, visit report in under 2 minutes")+
+ `<div class="phones">
+ ${phone("Home",`<div class="ph-head"><div class="small" style="opacity:.8">Good morning, Neha</div><h4>3 visits today · 2 follow-ups due</h4></div><div class="ph-body">
+   <a class="big-tap" href="#/log-visit">${ico("pin")}One-touch visit check-in</a>
+   <div class="mini"><b>10:30 · Site Visit</b><br>Sabarmati Infra · Metro Depot<br><span class="muted">2.4 km away · Navigate</span></div>
+   <div class="mini"><b>15:00 · Technical Meeting</b><br>Konkan Buildcon · Skyline Towers</div>
+   <div class="mini" style="border-color:var(--bad)"><b style="color:var(--bad)">Overdue</b> · Dispatch flush valves to Tapi Plumbing</div>
+   <div class="row"><span class="badge b-ok">● Synced</span><span class="badge b-grey">Offline ready</span></div></div>`)}
+ ${phone("Log visit (2 min)",`<div class="ph-head"><h4>Sabarmati Infra · Site Visit</h4><div class="small" style="opacity:.8">📍 GPS captured · 10:34</div></div><div class="ph-body">
+   <div class="photo-tiles"><div class="has">${ico("cam")}</div><div class="has">${ico("cam")}</div><div>${ico("plus")}</div></div>
+   <div class="rec on"><button aria-label="Recording">${ico("mic")}</button><span class="small">0:23 · voice note</span></div>
+   <div class="chips"><span class="chip on">Need quotation</span><span class="chip">Sample</span><span class="chip on">Vendor delays</span><span class="chip">Approval awaited</span></div>
+   <div class="mini"><b>Auto next actions</b><br>✓ Send quotation · Tomorrow<br>✓ Share delivery commitment · Today</div>
+   <div class="big-tap" style="padding:12px">Save visit</div></div>`)}
+ ${phone("Scan business card",`<div class="ph-head"><h4>New contact</h4><div class="small" style="opacity:.8">From card photo</div></div><div class="ph-body">
+   <div style="height:120px;border-radius:12px;background:linear-gradient(135deg,#dfe7ec,#b7c6cf);display:grid;place-items:center;color:#3d5561">${ico("card")} card detected</div>
+   <div class="mini">Name: <b>Sunil Rathod</b><br>Designation: Site Engineer<br>Company: Sabarmati Infra<br>Mobile: 99090 2xxxx</div>
+   <div class="chips"><span class="chip">Decision Maker</span><span class="chip on">Influencer</span><span class="chip">Approver</span><span class="chip">End User</span></div>
+   <div class="row"><span class="btn btn-outline btn-sm">${ico("wa")}Say hello on WhatsApp</span></div>
+   <div class="big-tap" style="padding:12px">Save contact</div></div>`)}
+ ${phone("Offline mode",`<div class="ph-head" style="background:#6b5300"><h4>You're offline</h4><div class="small" style="opacity:.85">No signal at site — keep working</div></div><div class="ph-body">
+   <div class="mini"><b>Saved on this phone</b><br>2 visits · 6 photos · 1 voice note</div>
+   <div class="mini">Customer list, price list and last 12-month history are available offline.</div>
+   <div class="mini">Sync starts automatically when the network returns.</div>
+   <div class="row"><span class="badge b-warn">⟳ 2 waiting to sync</span></div></div>`)}
+ </div>`;
+function phone(cap,inner){return`<div><div class="phone"><div class="notch"></div>${inner}<div class="ph-nav"><div>${ico("home")}Home</div><div>${ico("pin")}Visits</div><div>${ico("plus")}Log</div><div>${ico("funnel")}Pipeline</div><div>${ico("check")}Tasks</div></div></div><div class="phone-cap">${cap}</div></div>`}
+
+S.about=()=>page("Screen index & document control","Clickable prototype of the CRM for a project-materials trader")+
+ `<div class="grid g-main"><div class="card"><h3>Screens in this prototype</h3><div class="tbl-wrap" style="border:none"><table><thead><tr><th>#</th><th>Screen</th><th>Covers (from CRM-Product.md)</th></tr></thead><tbody>
+ ${[["dashboard","Sales dashboard — Daily / Monthly / Territory","§13 Dashboard for Sales Managers"],["accounts","Accounts list","§2A Accounts, A/B/C ranking"],["account/a1","Account 360","§2A, §2B, §11 Buying history, cross-sell"],["contacts","Contacts","§2B Contacts + buying roles, WhatsApp"],["projects","Projects list + stage view","§3 Project management"],["project/p1","Project detail","§3 Stages, potential by category"],["visits","Visits (planned / completed)","§4 Visit management"],["log-visit","Log visit form","§4 Visit details, outcome → next actions; §12"],["pipeline","Opportunities board + list","§5 Stages & probability, forecast"],["quotations","Quotations","§8 Quotation tracking + loss reasons"],["followups","Follow-ups","§9 Follow-up management"],["complaints","Complaints & service","§10 Complaint & service"],["interest","Product interest","§6 Product interest tracking"],["competitors","Competitor intelligence","§7 Competitor intelligence"],["mobile","Field app (mobile)","§12 Mobile app requirements"]].map(([r,n,c],i)=>`<tr class="click" onclick="go('${r}'"><td>${i+1}</td><td><a class="b" href="#/${r}">${n}</a></td><td class="small">${c}</td></tr>`).join("")}
+ </tbody></table></div></div>
+ <div class="stack"><div class="card"><h3>Document control</h3><table class="doc-ctl"><tbody>
+  <tr><th>Document</th><td>IndustrialProducts_Design_CRM-Screens</td></tr><tr><th>Version</th><td>0.1</td></tr><tr><th>Status</th><td>Draft</td></tr><tr><th>Date</th><td>27 Oct 2026</td></tr>
+  <tr><th>Created by</th><td>Alaeque (CDO)</td></tr><tr><th>Reviewed by</th><td>Jeff (CPO)</td></tr><tr><th>Approved by</th><td>Murthy (CTO)</td></tr></tbody></table></div>
+  <div class="card"><h3>Try these</h3><p class="small">• Log a visit and pick outcomes — follow-ups are created.<br>• Click the green “Synced” pill to simulate offline mode.<br>• Advance or lose an opportunity on the board.<br>• Toggle dark mode (moon icon).<br>• Narrow the window to see the mobile layout.</p></div>
+  <div class="card"><h3>Note</h3><p class="small">All customer names, people and figures are fictional sample data. Competitor brand names come from the source brief; their figures are placeholders.</p></div></div></div>`;
+
+/* ============ ROUTER ============ */
+/* Route lives in memory and is mirrored to the URL hash when the page allows it,
+   so links work from a file, a web host, or a sandboxed preview alike. */
+let ROUTE=location.hash.replace(/^#\//,"")||"dashboard";
+function go(r){
+ const changed=r.split("/")[0]!==ROUTE.split("/")[0];
+ ROUTE=r;if(changed)accTab="overview";
+ try{if(location.protocol!=="data:")history.pushState(null,"","#/"+r)}catch(e){}
+ render();scrollTo(0,0);$("#view").focus({preventScroll:true});
+}
+document.addEventListener("click",e=>{const a=e.target.closest('a[href^="#/"]');if(!a)return;e.preventDefault();go(a.getAttribute("href").slice(2))});
+addEventListener("popstate",()=>{ROUTE=location.hash.replace(/^#\//,"")||"dashboard";render()});
+function render(){
+ const [r,arg]=ROUTE.split("/");
+ const fn=S[r]||S.dashboard;
+ const navKey={account:"accounts",project:"projects","log-visit":"visits"}[r]||r;
+ renderNav(S[r]?navKey:"dashboard");
+ $("#view").innerHTML=fn(arg);
+}
+$("#q").addEventListener("input",render);
+$("#sync").onclick=()=>{const off=document.body.classList.toggle("is-offline");$("#sync").classList.toggle("off",off);$("#sync-t").textContent=off?"Offline":"Synced just now";if(!off){const n=+$("#queued").textContent;$("#queued").textContent=0;if(n)toast(n+" queued visit(s) synced")}};
+$("#theme").onclick=()=>{const r=document.documentElement;const dark=r.dataset.theme?r.dataset.theme==="dark":matchMedia("(prefers-color-scheme:dark)").matches;r.dataset.theme=dark?"light":"dark"};
+render();
+</script>
+</body>
+</html>

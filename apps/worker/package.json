@@ -2,12 +2,16 @@
   "name": "@apps/worker",
   "version": "1.0.0",
   "private": true,
-  "main": "src/index.js",
+  "main": "src/index.ts",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "build": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241127.0",
+    "@types/node": "^22.9.0",
+    "typescript": "^5.6.3",
     "wrangler": "^3.80.0"
   }
 }

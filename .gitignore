@@ -10,8 +10,10 @@ build/
 # Environment
 .env
 .env.local
+.env.docker
 .env.*.local
 !.env.example
+.dev-credentials.json
 
 # Logs
 npm-debug.log*
@@ -31,3 +33,9 @@ Thumbs.db
 # Coverage & Tests
 coverage/
 .nyc_output/
+
+# Uploads and local provisioning
+uploads/
+media/
+backups/
+createSuperAdmin.js

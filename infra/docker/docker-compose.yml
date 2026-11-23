@@ -3,12 +3,12 @@ version: '3.8'
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: pern-postgres
+    container_name: crm-postgres
     restart: always
     environment:
       POSTGRES_USER: ${PGUSER:-postgres}
       POSTGRES_PASSWORD: ${PGPASSWORD:-postgres}
-      POSTGRES_DB: ${PGDATABASE:-pern_monorepo_dev}
+      POSTGRES_DB: ${PGDATABASE:-crm_dev}
     ports:
       - "${PGPORT:-5433}:5432"
     volumes:
@@ -23,12 +23,12 @@ services:
     build:
       context: ../../apps/api
       dockerfile: Dockerfile
-    container_name: pern-api
+    container_name: crm-api
     restart: always
     environment:
       NODE_ENV: development
       PORT: 5000
-      DATABASE_URL: postgresql://${PGUSER:-postgres}:${PGPASSWORD:-postgres}@postgres:5432/${PGDATABASE:-pern_monorepo_dev}
+      DATABASE_URL: postgresql://${PGUSER:-postgres}:${PGPASSWORD:-postgres}@postgres:5432/${PGDATABASE:-crm_dev}
       JWT_SECRET: ${JWT_SECRET:-super_secret_jwt_key}
       CLIENT_URL: http://localhost:5173
     ports:
@@ -43,7 +43,7 @@ services:
     build:
       context: ../../apps/web
       dockerfile: Dockerfile
-    container_name: pern-web
+    container_name: crm-web
     restart: always
     environment:
       VITE_API_URL: http://localhost:5000/api
@@ -54,7 +54,7 @@ services:
 
   nginx:
     image: nginx:alpine
-    container_name: pern-nginx
+    container_name: crm-nginx
     restart: always
     ports:
       - "80:80"

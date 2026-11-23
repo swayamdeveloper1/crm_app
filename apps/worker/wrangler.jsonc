@@ -1,8 +1,27 @@
 {
-  "name": "pern-edge-worker",
-  "main": "src/index.js",
-  "compatibility_date": "2024-11-01",
+  "name": "crm-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true
-  }
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "replace-with-hyperdrive-id",
+      "localConnectionString": "postgresql://postgres:postgres@localhost:5433/crm_dev"
+    }
+  ],
+  // RATE_LIMIT is unused. KV read-then-write is not atomic.
+  // The Worker counts through the Hyperdrive PostgreSQL upsert in rate_limit_counters.
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "RATE_LIMIT",
+      "id": "replace-with-kv-namespace-id"
+    }
+  ]
 }

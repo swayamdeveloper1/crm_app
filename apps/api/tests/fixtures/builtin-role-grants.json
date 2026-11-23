@@ -1,0 +1,902 @@
+[
+  {
+    "role": "ADMIN",
+    "code": "accounts.deactivate",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "accounts.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "accounts.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "activities.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "activities.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "audit.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "competitor_intel.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "competitor_intel.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "complaints.close",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "complaints.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "complaints.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "contacts.deactivate",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "contacts.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "contacts.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "enquiries.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "enquiries.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "masters.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "masters.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "notifications.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "ADMIN",
+    "code": "opportunities.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "opportunities.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "password.change",
+    "scope": "OWN"
+  },
+  {
+    "role": "ADMIN",
+    "code": "product_interest.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "product_interest.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "products.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "products.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "profile.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "ADMIN",
+    "code": "profile.update",
+    "scope": "OWN"
+  },
+  {
+    "role": "ADMIN",
+    "code": "projects.deactivate",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "projects.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "projects.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "quotations.approve",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "quotations.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "quotations.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "reports.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "roles.assign",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "tasks.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "tasks.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "teams.manage",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "teams.view",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "users.activate",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "users.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "users.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "visits.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "ADMIN",
+    "code": "visits.write",
+    "scope": "ALL"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "accounts.deactivate",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "accounts.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "accounts.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "activities.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "activities.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "audit.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "competitor_intel.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "competitor_intel.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "complaints.close",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "complaints.read",
+    "scope": "LINKED"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "complaints.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "contacts.deactivate",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "contacts.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "contacts.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "enquiries.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "enquiries.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "masters.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "masters.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "notifications.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "opportunities.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "opportunities.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "password.change",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "product_interest.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "product_interest.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "products.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "products.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "profile.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "profile.update",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "projects.deactivate",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "projects.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "projects.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "quotations.approve",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "quotations.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "quotations.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "reports.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "roles.assign",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "tasks.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "tasks.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "teams.manage",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "teams.view",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "users.activate",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "users.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "users.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "visits.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_EXECUTIVE",
+    "code": "visits.write",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "accounts.deactivate",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "accounts.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "accounts.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "activities.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "activities.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "audit.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "competitor_intel.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "competitor_intel.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "complaints.close",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "complaints.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "complaints.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "contacts.deactivate",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "contacts.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "contacts.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "enquiries.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "enquiries.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "masters.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "masters.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "notifications.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "opportunities.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "opportunities.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "password.change",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "product_interest.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "product_interest.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "products.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "products.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "profile.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "profile.update",
+    "scope": "OWN"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "projects.deactivate",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "projects.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "projects.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "quotations.approve",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "quotations.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "quotations.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "reports.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "roles.assign",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "tasks.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "tasks.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "teams.manage",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "teams.view",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "users.activate",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "users.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "users.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "visits.read",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SALES_MANAGER",
+    "code": "visits.write",
+    "scope": "TEAM"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "accounts.deactivate",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "accounts.read",
+    "scope": "LINKED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "accounts.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "activities.read",
+    "scope": "ASSIGNED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "activities.write",
+    "scope": "ASSIGNED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "audit.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "competitor_intel.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "competitor_intel.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "complaints.close",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "complaints.read",
+    "scope": "ASSIGNED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "complaints.write",
+    "scope": "ASSIGNED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "contacts.deactivate",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "contacts.read",
+    "scope": "LINKED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "contacts.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "enquiries.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "enquiries.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "masters.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "masters.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "notifications.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "opportunities.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "opportunities.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "password.change",
+    "scope": "OWN"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "product_interest.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "product_interest.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "products.read",
+    "scope": "ALL"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "products.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "profile.read",
+    "scope": "OWN"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "profile.update",
+    "scope": "OWN"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "projects.deactivate",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "projects.read",
+    "scope": "LINKED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "projects.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "quotations.approve",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "quotations.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "quotations.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "reports.read",
+    "scope": "ASSIGNED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "roles.assign",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "tasks.read",
+    "scope": "ASSIGNED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "tasks.write",
+    "scope": "ASSIGNED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "teams.manage",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "teams.view",
+    "scope": "OWN"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "users.activate",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "users.read",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "users.write",
+    "scope": "NONE"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "visits.read",
+    "scope": "ASSIGNED"
+  },
+  {
+    "role": "SERVICE_EXECUTIVE",
+    "code": "visits.write",
+    "scope": "ASSIGNED"
+  }
+]

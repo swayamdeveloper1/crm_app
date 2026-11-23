@@ -1,12 +1,12 @@
-# PERN Monorepo Starter (PostgreSQL, Express, React + Vite + Tailwind, Node.js)
+# CRM
 
 A production-grade full-stack monorepo architecture built with clean modular separation, PostgreSQL connection pooling with `pg`, Express REST APIs, React 18+ with Vite & Tailwind CSS, shared monorepo packages, Docker infrastructure, and Cloudflare Worker support.
 
 ## 🚀 Tech Stack
 
 - **Frontend**: [apps/web](file:///apps/web/) - React 18+, Vite, Tailwind CSS, React Router DOM, Context API.
-- **Backend API**: [apps/api](file:///apps/api/) - Express, Node.js, PostgreSQL (`pg` Connection Pool), JWT Auth, RBAC.
-- **Worker**: [apps/worker](file:///apps/worker/) - Cloudflare Worker edge function template.
+- **Backend API**: [apps/api](file:///apps/api/) - Express, Node.js, PostgreSQL (`pg` Connection Pool), JWT Auth, dynamic RBAC.
+- **Worker**: [apps/worker](file:///apps/worker/) - Cloudflare Worker adapter for the Express API, with Hyperdrive for PostgreSQL.
 - **Shared Packages**:
   - `@packages/shared`: Shared constants, utility helpers, types, and DTOs.
   - `@packages/validation`: Unified validation schemas (Zod/custom) for auth & users.
@@ -80,7 +80,8 @@ cp apps/web/.env.example apps/web/.env
 # 3. Start PostgreSQL with Docker
 docker compose -f infra/docker/docker-compose.yml up -d postgres
 
-# 4. Run database seed (creates tables & initial data)
+# 4. Apply SQL migrations, then seed development data only
+pnpm run db:migrate
 pnpm run db:seed
 
 # 5. Start development servers in parallel
@@ -88,3 +89,5 @@ pnpm run dev
 ```
 
 The web app will run at `http://localhost:5173` and the API at `http://localhost:5000`.
+
+Sign-in uses the UUID user table. The four built-in roles are Admin, Sales Manager, Sales Executive, and Service Executive. Administrators can add custom roles and grant the scopes the API already enforces. The current CRM covers accounts through complaints, quotations, tasks, visits, and reports. Document uploads store metadata only. The file bytes are not kept, and a download of those rows is refused. Finance, inventory, and a customer portal are not in this build.

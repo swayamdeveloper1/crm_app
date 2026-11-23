@@ -3,7 +3,7 @@ version: '3.8'
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: pern-prod-postgres
+    container_name: crm-prod-postgres
     restart: always
     environment:
       POSTGRES_USER: ${PGUSER}
@@ -16,7 +16,7 @@ services:
     build:
       context: ../../apps/api
       dockerfile: Dockerfile
-    container_name: pern-prod-api
+    container_name: crm-prod-api
     restart: always
     environment:
       NODE_ENV: production
@@ -30,14 +30,14 @@ services:
     build:
       context: ../../apps/web
       dockerfile: Dockerfile
-    container_name: pern-prod-web
+    container_name: crm-prod-web
     restart: always
     depends_on:
       - api
 
   nginx:
     image: nginx:alpine
-    container_name: pern-prod-nginx
+    container_name: crm-prod-nginx
     restart: always
     ports:
       - "80:80"
