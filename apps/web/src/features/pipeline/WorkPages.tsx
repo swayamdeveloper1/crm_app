@@ -206,18 +206,40 @@ export function NotificationsPage() {
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [busy, setBusy] = useState(false);
   const load = (nextPage: number) => {
     setError('');
+    setBusy(true);
     apiRequest(`/notifications?page=${nextPage}&pageSize=20`).then((res) => {
       const data = res.data as { items: Row[]; total: number };
       setRows((current) => nextPage === 1 ? data.items : [...(current ?? []), ...data.items]);
       setTotal(data.total);
       setPage(nextPage);
-    }).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Notifications could not be loaded'));
+    }).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Notifications could not be loaded')).finally(() => setBusy(false));
   };
   useEffect(() => { load(1); }, []);
-  const mark = async (id: string) => { await apiRequest(`/notifications/${id}/read`, { method: 'POST' }); load(1); };
-  const markAll = async () => { await apiRequest('/notifications/read-all', { method: 'POST' }); load(1); };
+  const mark = async (id: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await apiRequest(`/notifications/${id}/read`, { method: 'POST' });
+      load(1);
+    } catch (err: unknown) {
+      setBusy(false);
+      setError(err instanceof Error ? err.message : 'The notification could not be updated');
+    }
+  };
+  const markAll = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await apiRequest('/notifications/read-all', { method: 'POST' });
+      load(1);
+    } catch (err: unknown) {
+      setBusy(false);
+      setError(err instanceof Error ? err.message : 'Notifications could not be updated');
+    }
+  };
   return (
     <Shell title="Notifications" crumb="Overview">
       {error ? <div className="crm-card empty" role="alert"><p>{error}</p><button className="btn btn-outline" type="button" onClick={() => load(1)}>Try again</button></div> : null}
@@ -225,7 +247,7 @@ export function NotificationsPage() {
       {!error && rows && rows.length === 0 ? <div className="crm-card empty"><p className="b">No notifications yet</p><p>Updates for your records will appear here.</p></div> : null}
       {!error && rows && rows.length > 0 ? (
         <div className="crm-card">
-          <button className="btn btn-outline" type="button" onClick={markAll}>Mark all read</button>
+          <button className="btn btn-outline" type="button" disabled={busy} onClick={markAll}>Mark all read</button>
           <ul className="note-history">
             {rows.map((row) => {
               const path = recordPath(String(row.entity_type ?? ''), String(row.entity_id ?? ''));
@@ -236,12 +258,12 @@ export function NotificationsPage() {
                     <p>{String(row.body)}</p>
                   </div>
                   {path ? <Link to={path}>Open record</Link> : null}
-                  {row.read_at ? null : <button type="button" onClick={() => mark(String(row.id))}>Mark read</button>}
+                  {row.read_at ? null : <button type="button" disabled={busy} onClick={() => mark(String(row.id))}>Mark read</button>}
                 </li>
               );
             })}
           </ul>
-          {rows.length < total ? <button className="btn btn-outline" type="button" onClick={() => load(page + 1)}>Load more</button> : null}
+          {rows.length < total ? <button className="btn btn-outline" type="button" disabled={busy} onClick={() => load(page + 1)}>Load more</button> : null}
         </div>
       ) : null}
     </Shell>

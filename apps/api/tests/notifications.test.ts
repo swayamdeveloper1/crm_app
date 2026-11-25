@@ -108,6 +108,14 @@ test('notifications stay with the recipient and reminders do not duplicate', { s
     assert.equal(assigned.rowCount, 1);
     const salesList = await request(port, 'GET', '/api/notifications?page=1&pageSize=50', undefined, executive);
     assert.equal(salesList.json.data.items.some((row: { id: string }) => row.id === assigned.rows[0].id), true);
+    assert.equal(salesList.json.data.page, 1);
+    assert.equal(salesList.json.data.pageSize, 50);
+    const listedTotal = salesList.json.data.total as number;
+    assert.equal(salesList.json.data.totalPages, listedTotal === 0 ? 0 : Math.ceil(listedTotal / 50));
+    const fractional = await request(port, 'GET', '/api/notifications?page=1.9&pageSize=20.8', undefined, executive);
+    assert.equal(fractional.status, 200);
+    assert.equal(fractional.json.data.page, 1);
+    assert.equal(fractional.json.data.pageSize, 20);
     const managerList = await request(port, 'GET', '/api/notifications?page=1&pageSize=100', undefined, manager);
     assert.equal(managerList.json.data.items.some((row: { id: string }) => row.id === assigned.rows[0].id), false);
     const serviceList = await request(port, 'GET', '/api/notifications?page=1&pageSize=100', undefined, service);

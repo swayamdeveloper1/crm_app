@@ -202,10 +202,10 @@ export async function masterUpdate(req: Request, res: Response, next: NextFuncti
 }
 export async function notifications(req: Request, res: Response, next: NextFunction) {
   try {
-    const page = Number(req.query.page);
-    const pageSize = Number(req.query.pageSize);
+    const page = parseInt(String(req.query.page ?? '1'), 10);
+    const pageSize = parseInt(String(req.query.pageSize ?? '20'), 10);
     const safePage = Number.isFinite(page) && page > 0 ? page : 1;
-    const safeSize = Number.isFinite(pageSize) && pageSize > 0 ? pageSize : 20;
+    const safeSize = Number.isFinite(pageSize) && pageSize > 0 ? Math.min(pageSize, 100) : 20;
     sendSuccess(res, await listNotifications(req.user!.id, safePage, safeSize), 'Notifications retrieved');
   } catch (error) { next(error); }
 }

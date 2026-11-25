@@ -12,8 +12,8 @@ function databaseUrl(): string {
   const raw = process.env.DATABASE_URL;
   if (!raw) throw new Error('DATABASE_URL is not set');
   const url = new URL(raw);
-  if (!['localhost', '127.0.0.1'].includes(url.hostname) || url.port !== '5433') {
-    throw new Error('Demo seed is limited to local PostgreSQL on port 5433');
+  if (!['localhost', '127.0.0.1'].includes(url.hostname) || !['5432', '5433'].includes(url.port)) {
+    throw new Error('Demo seed is limited to local PostgreSQL on port 5432 or 5433');
   }
   url.pathname = '/crm_dev';
   return url.toString();

@@ -1,5 +1,6 @@
 import { PoolClient } from 'pg';
 import { query } from '../../config/database';
+import { pageMeta } from '../../utils/pagination';
 import { publishNotification, stageNotification } from './notificationHub';
 
 export async function insertNotification(entry: {
@@ -34,15 +35,16 @@ export async function insertNotification(entry: {
 }
 
 export async function listNotifications(userId: string, page = 1, pageSize = 20) {
-  const limit = Math.min(Math.max(pageSize, 1), 100);
-  const offset = (Math.max(page, 1) - 1) * limit;
+  const limit = Math.min(Math.max(Math.trunc(pageSize), 1), 100);
+  const safePage = Math.max(Math.trunc(page), 1);
+  const offset = (safePage - 1) * limit;
   const result = await query(
     `SELECT id, kind, title, body, entity_type, entity_id, read_at, created_at, due_at, snooze_until, reminder_status
-     FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
+     FROM notifications WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
     [userId, limit, offset]
   );
   const total = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1`, [userId]);
-  return { items: result.rows, total: total.rows[0]?.n ?? 0, page: Math.max(page, 1), pageSize: limit };
+  return { items: result.rows, ...pageMeta(total.rows[0]?.n ?? 0, safePage, limit) };
 }
 
 export async function notificationSummary(userId: string) {

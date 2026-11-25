@@ -14,6 +14,7 @@ import { dispatchDueReminders as runDueReminders } from './reminders';
 import { closeOpportunityFollowUps, handoffEnquiryFollowUp, syncFollowUp } from './followUp';
 import { quotationPdf } from './quotationPdf';
 import { pageWindow } from '../../utils/pagination';
+import { quoteLineAmounts, sumQuoteLines } from '../../utils/money';
 
 type Actor = { id: string; teamId: string | null };
 const MASTER_TABLES = new Set(['enquiry_sources', 'enquiry_categories', 'enquiry_close_reasons', 'opportunity_stages', 'opportunity_loss_reasons', 'activity_types', 'task_priorities', 'complaint_categories', 'complaint_priorities', 'complaint_resolution_codes', 'quotation_terms', 'units', 'tax_categories', 'product_categories', 'industries', 'account_types']);
@@ -598,14 +599,6 @@ export async function listTasks(scope: PermissionScope, actor: Actor, filters: R
   return { items, page, pageSize, total, totalPages };
 }
 
-function cents(quantity: string, rate: string, discountPct: string, taxRate: string) {
-  const subtotal = Math.round(Number(quantity) * Number(rate) * 100) / 100;
-  const discount = Math.round(subtotal * Number(discountPct)) / 100;
-  const taxable = Math.round((subtotal - discount) * 100) / 100;
-  const tax = Math.round(taxable * Number(taxRate)) / 100;
-  const total = Math.round((taxable + tax) * 100) / 100;
-  return { subtotal, discount, tax, total };
-}
 
 export async function createQuotation(input: Record<string, any>, scope: PermissionScope, actor: Actor, req: Request) {
   const owner = await ownerFor(scope, actor, null);
@@ -632,15 +625,13 @@ export async function createQuotation(input: Record<string, any>, scope: Permiss
 
 async function priceLines(client: PoolClient, lines: Array<{ productId: string; description: string; quantity: string; rate: string; discountPct: string }>) {
   const priced = [];
-  let subtotal = 0; let discount = 0; let tax = 0; let total = 0;
   for (const line of lines) {
     const product = await client.query<any>(`SELECT p.id, p.name, p.is_active, u.id AS unit_id, t.rate FROM products p JOIN units u ON u.id = p.unit_id JOIN tax_categories t ON t.id = p.tax_category_id WHERE p.id = $1`, [line.productId]);
     if (!product.rows[0] || !product.rows[0].is_active) throw new AppError('Choose an active product', 400);
-    const amounts = cents(line.quantity, line.rate, line.discountPct, String(product.rows[0].rate));
-    subtotal += amounts.subtotal; discount += amounts.discount; tax += amounts.tax; total += amounts.total;
+    const amounts = quoteLineAmounts(line.quantity, line.rate, line.discountPct, String(product.rows[0].rate));
     priced.push({ ...line, description: line.description || product.rows[0].name, unitId: product.rows[0].unit_id, taxRate: product.rows[0].rate, ...amounts });
   }
-  return { lines: priced, subtotal: subtotal.toFixed(2), discount: discount.toFixed(2), tax: tax.toFixed(2), total: total.toFixed(2) };
+  return { lines: priced, ...sumQuoteLines(priced) };
 }
 
 async function insertLines(client: PoolClient, quotationId: string, lines: any[]) {
@@ -649,7 +640,7 @@ async function insertLines(client: PoolClient, quotationId: string, lines: any[]
     await client.query(
       `INSERT INTO quotation_lines (quotation_id, line_no, product_id, description, quantity, unit_id, rate, discount_pct, tax_rate, line_subtotal, discount_amount, tax_amount, line_total)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [quotationId, lineNo, line.productId, line.description, line.quantity, line.unitId, line.rate, line.discountPct, line.taxRate, line.subtotal.toFixed(2), line.discount.toFixed(2), line.tax.toFixed(2), line.total.toFixed(2)]
+      [quotationId, lineNo, line.productId, line.description, line.quantity, line.unitId, line.rate, line.discountPct, line.taxRate, line.subtotal, line.discount, line.tax, line.total]
     );
     lineNo += 1;
   }

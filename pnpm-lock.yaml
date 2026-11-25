@@ -48,7 +48,7 @@ importers:
         specifier: ^1.10.0
         version: 1.12.1
       pg:
-        specifier: ^8.13.1
+        specifier: ^8.23.1
         version: 8.23.1
     devDependencies:
       '@types/bcryptjs':

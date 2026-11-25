@@ -15,8 +15,8 @@ export function assertLocalCrmDevUrl(connectionString = process.env.DATABASE_URL
   } catch {
     throw new Error('Refused. DATABASE_URL is not a valid connection string.');
   }
-  if (!LOCAL_HOSTS.has(url.hostname) || url.port !== '5433' || url.pathname !== '/crm_dev') {
-    throw new Error('Refused. This command only runs against local PostgreSQL crm_dev on port 5433.');
+  if (!LOCAL_HOSTS.has(url.hostname) || !['5432', '5433'].includes(url.port) || url.pathname !== '/crm_dev') {
+    throw new Error('Refused. This command only runs against local PostgreSQL database crm_dev.');
   }
   return url;
 }

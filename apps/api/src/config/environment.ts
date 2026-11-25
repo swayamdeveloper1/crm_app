@@ -28,7 +28,7 @@ const config = {
   db: {
     connectionString: required(
       'DATABASE_URL',
-      'postgresql://postgres:postgres@localhost:5433/crm_dev'
+      'postgresql://postgres:postgres@localhost:5432/crm_dev'
     ),
     maxPool: parseInt(process.env.PG_MAX_POOL || '', 10) || (process.env.RUNTIME === 'worker' ? 1 : 20),
     idleTimeoutMillis: parseInt(process.env.PG_IDLE_TIMEOUT || '', 10) || 30000,

@@ -92,7 +92,7 @@
 }
 .crm table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .crm th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); padding: 8px 12px; background: var(--bg-alt); border-bottom: 1px solid var(--border); white-space: nowrap; }
-.crm td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; transition: background .12s ease; }
+.crm td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; transition: background .12s ease; overflow-wrap: anywhere; }
 .crm tbody tr:hover td { background: var(--bg-alt); }
 .crm tr:last-child td { border-bottom: none; }
 .crm tr.click { cursor: pointer; }
@@ -117,9 +117,9 @@
 .crm-field label { font-size: 12.5px; font-weight: 600; color: var(--heading); }
 .crm-field input, .crm-field select, .crm-field textarea { padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--bg-alt); width: 100%; color: var(--text); }
 .crm-field textarea { min-height: 70px; }
-.dl { display: grid; grid-template-columns: 140px 1fr; gap: 8px 12px; font-size: 13px; }
+.dl { display: grid; grid-template-columns: minmax(96px, 140px) minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
 .dl dt { color: var(--text-muted); }
-.dl dd { font-weight: 600; }
+.dl dd { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .empty { padding: 22px; text-align: center; color: var(--text-muted); animation: crm-enter .25s ease; }
 .stage-track { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
 .stage-track span { flex: 1; min-width: 96px; text-align: center; padding: 8px 6px; border-radius: 9px; font-size: 12px; font-weight: 700; background: var(--gray-light); color: var(--text-muted); }
@@ -168,7 +168,7 @@
 .role-badge { margin-right: 4px; }
 .note-wrap { position: relative; }
 .note-badge { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: #1a2a5e; font-size: 10px; font-weight: 700; display: grid; place-items: center; }
-.note-panel { position: absolute; right: 0; top: 44px; width: min(360px, calc(100vw - 24px)); max-height: min(480px, 70vh); overflow: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-md); z-index: 40; padding: 8px; animation: crm-pop .16s ease; }
+.note-panel { position: fixed; right: 12px; top: 60px; width: min(360px, calc(100% - 24px)); max-height: min(480px, 70vh); overflow: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-md); z-index: 40; padding: 8px; animation: crm-pop .16s ease; }
 .note-head, .note-actions, .note-history li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .note-head button, .note-item button, .note-all, .note-history button, .note-history a { background: none; border: none; color: var(--heading); font-weight: 650; }
 .note-live, .note-time, .note-kicker { color: var(--text-muted); font-size: 12px; }
@@ -275,6 +275,10 @@ button.rp-module-head:hover { background: var(--surface); }
   .rp-loading { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
+  .dl { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  .dl dd { margin-bottom: 8px; }
+  .master-row { grid-template-columns: minmax(0, 1fr); }
+  .hbar { grid-template-columns: minmax(0, 1fr); }
   .rp-module-head { grid-template-columns: 18px minmax(0, 1fr) auto; }
   .rp-module-summary { grid-column: 2 / -1; }
   .rp-module-count { grid-column: 3; grid-row: 1; }

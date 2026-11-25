@@ -30,7 +30,7 @@ services:
       PORT: "8080"
       RUN_MIGRATIONS: "true"
       WEB_ROOT: /app/web
-      DATABASE_URL: postgresql://${PGUSER:-crm}:${PGPASSWORD}@postgres:5432/${PGDATABASE:-crm}
+      DATABASE_URL: ${SOURCE_DATABASE_URL:?Set SOURCE_DATABASE_URL in .env.docker}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.docker}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       CLIENT_URL: ${CLIENT_URL:-*}

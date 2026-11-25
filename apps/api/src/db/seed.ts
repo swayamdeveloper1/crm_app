@@ -50,7 +50,7 @@ async function seed(): Promise<void> {
   assertSeedEnvironment(process.env.NODE_ENV);
   const accounts = loadAccounts();
   const connectionString = process.env.DATABASE_URL
-    || 'postgresql://postgres:postgres@localhost:5433/crm_dev';
+    || 'postgresql://postgres:postgres@localhost:5432/crm_dev';
   const pool = new Pool({ connectionString });
   const client = await pool.connect();
 

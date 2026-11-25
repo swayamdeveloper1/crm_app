@@ -296,3 +296,14 @@ Files touched: `packages/validation/src/enquiry.schema.ts`, `apps/api/src/module
 Verification: focused enquiry/access tests 10 passed, 0 failed. The full API suite passed 43 tests, 0 failed, on `crm_accept_phase1`. API typecheck passed. Worker build and typecheck passed. Web TypeScript check and Vite production build passed. Root `pnpm lint` failed because nested `pnpm` is not on PATH; direct ESLint commands failed because `eslint.config.js` has no TypeScript file patterns. These are pre-existing toolchain gaps. Browser checks were not run.
 
 Known gaps: browser verification for Admin, Sales Executive, and Service Executive remains outstanding. Notifications list still lacks `totalPages`. Dashboard `LIMIT 5`, notification summary `LIMIT 10`, complaint account typeahead `LIMIT 20`, and report top-N `LIMIT 50` remain intentional fixed helpers. Document bytes remain mock, “Mark sent” does not deliver a message, and the complaint assignee list still depends on the built-in Service Executive role. Phase 1 is not accepted.
+
+## 2026-11-25 — Quotation cents, notification paging, narrow layout
+
+No new migration. Migrations `001`–`025` were not edited. No business row was rewritten. Nothing was deployed. Work is on branch `audit/workflow-stability` and is not committed.
+
+Quotation lines are priced with integer cents in `apps/api/src/utils/money.ts`. `0.03 × 33.50` is `1.01`. The existing `2 × 100.00` line at 10 percent discount and 5 percent tax stays `189.00`. Header totals are the sum of those cents. `tests/money.test.ts` passed 4 tests. API and web `tsc --noEmit` passed. The web production build passed.
+
+`GET /api/notifications` now returns `totalPages`, orders by `created_at` then `id`, and parses `page` and `pageSize` as integers. The default size stays 20. The notifications page shows a mark-read error and disables the buttons while the request runs. Detail lists wrap, master rows stack under 560px, and the bell panel is fixed inside the viewport.
+
+The API suite was started and produced no connection log for about six minutes, then it was stopped. HTTP and browser results are BLOCKED. Audit notes are in `docs/audit`. Round-robin assignment, file bytes, and quotation email were not added.
+
