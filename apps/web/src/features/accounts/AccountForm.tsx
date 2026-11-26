@@ -2,9 +2,13 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
+import { BUYING_ROLES } from '../contacts/types';
 import { Account, AccountMatch, EMPTY_ACCOUNT, OwnerChoice } from './types';
 
 type ChannelRow = { channelType: 'EMAIL' | 'PHONE'; contactName: string; value: string };
+type AssociatedContact = { fullName: string; designation: string; email: string; mobile: string; buyingRole: string; isPrimary: boolean };
+
+const EMPTY_ASSOCIATED: AssociatedContact = { fullName: '', designation: '', email: '', mobile: '', buyingRole: '', isPrimary: false };
 
 function channelsFrom(account: Account): ChannelRow[] {
   if (account.channels && account.channels.length > 0) {
@@ -51,6 +55,7 @@ export function AccountForm() {
   const { user } = useAuth();
   const [fields, setFields] = useState<Fields>(EMPTY_ACCOUNT);
   const [channels, setChannels] = useState<ChannelRow[]>([{ channelType: 'EMAIL', contactName: '', value: '' }]);
+  const [associated, setAssociated] = useState<AssociatedContact[]>([{ ...EMPTY_ASSOCIATED }]);
   const [owners, setOwners] = useState<OwnerChoice[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [matches, setMatches] = useState<AccountMatch[] | null>(null);
@@ -94,9 +99,11 @@ export function AccountForm() {
     setSaving(true);
     setMessage('');
     setErrors({});
+    const contacts = associated.filter((row) => row.fullName.trim() || row.designation.trim() || row.email.trim() || row.mobile.trim() || row.buyingRole || row.isPrimary);
     const body = {
       ...fields,
       channels: channels.map((row) => ({ channelType: row.channelType, contactName: row.contactName, value: row.value })),
+      ...(id ? {} : { contacts }),
       ownerUserId: fields.ownerUserId || undefined,
       duplicateOverrideReason: reason || undefined
     };
@@ -187,6 +194,46 @@ export function AccountForm() {
           </div>
           {channels.map((_, index) => errors[`channels.${index}.contactName`] || errors[`channels.${index}.value`] ? <p className="text-danger" key={index}>{errors[`channels.${index}.contactName`] || errors[`channels.${index}.value`]}</p> : null)}
         </section>
+        {id ? null : (
+          <section className="crm-card">
+            <div className="crm-row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>Associated contacts</h3>
+              <button className="btn btn-outline" type="button" onClick={() => setAssociated((current) => [...current, { ...EMPTY_ASSOCIATED }])}>+ Add contact</button>
+            </div>
+            <p className="small muted">These people are saved in Contacts and linked to this account.</p>
+            <div className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {associated.map((row, index) => (
+                <div className="crm-grid g2" key={index}>
+                  <label className="crm-field">Contact name
+                    <input value={row.fullName} placeholder="Enter the contact person's full name" onChange={(event) => setAssociated((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, fullName: event.target.value } : item))} aria-invalid={Boolean(errors[`contacts.${index}.fullName`])} />
+                  </label>
+                  <label className="crm-field">Designation
+                    <input value={row.designation} placeholder="e.g. Director" onChange={(event) => setAssociated((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, designation: event.target.value } : item))} aria-invalid={Boolean(errors[`contacts.${index}.designation`])} />
+                  </label>
+                  <label className="crm-field">Email
+                    <input value={row.email} placeholder="e.g. contact@company.com" onChange={(event) => setAssociated((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, email: event.target.value } : item))} aria-invalid={Boolean(errors[`contacts.${index}.email`])} />
+                  </label>
+                  <label className="crm-field">Phone number
+                    <input value={row.mobile} placeholder="Enter a mobile number with country code" onChange={(event) => setAssociated((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, mobile: event.target.value } : item))} aria-invalid={Boolean(errors[`contacts.${index}.mobile`])} />
+                  </label>
+                  <label className="crm-field">Contact type
+                    <select value={row.buyingRole} onChange={(event) => setAssociated((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, buyingRole: event.target.value } : item))} aria-invalid={Boolean(errors[`contacts.${index}.buyingRole`])}>
+                      <option value="">No type recorded</option>
+                      {BUYING_ROLES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="crm-field">Primary contact
+                    <input type="checkbox" checked={row.isPrimary} onChange={(event) => setAssociated((current) => current.map((item, itemIndex) => ({ ...item, isPrimary: itemIndex === index ? event.target.checked : event.target.checked ? false : item.isPrimary })))} />
+                    Primary contact for this account
+                  </label>
+                  {associated.length > 1 ? <div><button className="btn btn-outline" type="button" onClick={() => setAssociated((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove</button></div> : null}
+                  {errors[`contacts.${index}.fullName`] || errors[`contacts.${index}.designation`] || errors[`contacts.${index}.email`] || errors[`contacts.${index}.mobile`] || errors[`contacts.${index}.buyingRole`] ? <p className="text-danger">{errors[`contacts.${index}.fullName`] || errors[`contacts.${index}.designation`] || errors[`contacts.${index}.email`] || errors[`contacts.${index}.mobile`] || errors[`contacts.${index}.buyingRole`]}</p> : null}
+                </div>
+              ))}
+            </div>
+            {errors.contacts ? <p className="text-danger">{errors.contacts}</p> : null}
+          </section>
+        )}
         <section className="crm-card">
           <h3>Address</h3>
           <div className="crm-grid g2">

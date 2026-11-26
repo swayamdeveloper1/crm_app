@@ -158,7 +158,7 @@ export function AccountDetail() {
       </div>
       {account.notes ? <section className="crm-card" style={{ marginTop: 16 }}><h3>Notes</h3><p>{account.notes}</p></section> : null}
       <RelatedTable<Contact>
-        title="Contacts"
+        title="Associated contacts"
         endpoint="/contacts"
         accountId={account.id}
         permission="contacts.read"
@@ -174,7 +174,10 @@ export function AccountDetail() {
             <td>{contact.email || '—'}</td>
             <td>{contact.isPrimary ? 'Primary' : '—'}</td>
             <td>{contact.isActive ? 'Active' : 'Inactive'}</td>
-            <td><Link to={`/dashboard/contacts/${contact.id}`}>Open</Link></td>
+            <td>
+              <Link to={`/dashboard/contacts/${contact.id}`}>Open</Link>
+              {can(user, 'contacts.write') && contact.isActive ? <> · <Link to={`/dashboard/contacts/${contact.id}/edit`}>Edit</Link></> : null}
+            </td>
           </tr>
         )}
       />

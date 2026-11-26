@@ -110,7 +110,8 @@ export async function show(req: Request, res: Response, next: NextFunction): Pro
 
 export async function create(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const created = await createAccount(payload(req), req.access!.scope, readScope(req), actor(req), req);
+    const contactScope = bestScope(req.user?.permissions ?? [], 'contacts.write');
+    const created = await createAccount(payload(req), req.access!.scope, readScope(req), actor(req), req, contactScope !== null && contactScope !== 'NONE');
     sendSuccess(res, created, 'Account created', CREATED);
   } catch (error) {
     if (error instanceof DuplicateAccountsError) {

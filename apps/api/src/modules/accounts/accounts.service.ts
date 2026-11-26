@@ -5,6 +5,7 @@ import { canAccessRecord } from '../access/accessControl';
 import { AppError } from '../../utils/appError';
 import { executeTransaction } from '../../services/dbService';
 import { recordAudit, requestContext } from '../audit/audit.service';
+import { clearPrimary, insertContact } from '../contacts/contacts.repository';
 import {
   AccountRow, deactivateAccount, DuplicateRow, findAccount, findActiveUser, findDuplicateRows,
   insertAccount, listAccounts, listAccountChannels, listOwnerChoices, OwnerChoice, updateAccount, updateStatus
@@ -205,11 +206,23 @@ export async function getOwnerChoices(scope: PermissionScope, actor: { id: strin
   return listOwnerChoices(scope, actor);
 }
 
-export async function createAccount(input: AccountInput, scope: PermissionScope, readScope: PermissionScope, actor: { id: string; teamId: string | null }, req: Request): Promise<AccountView> {
+export async function createAccount(input: AccountInput, scope: PermissionScope, readScope: PermissionScope, actor: { id: string; teamId: string | null }, req: Request, canWriteContacts = false): Promise<AccountView> {
   const matches = await matchesFor(input, readScope, actor);
   if (matches.length > 0 && !input.duplicateOverrideReason) throw new DuplicateAccountsError(matches);
+  const contacts = input.contacts ?? [];
+  if (contacts.length > 0 && !canWriteContacts) throw new AppError('You do not have permission to add contacts', 403);
   const owner = await resolveOwner(input, scope, actor);
-  const id = await executeTransaction((client) => insertAccount(input, actor.id, owner.id, owner.teamId, client));
+  const saved = await executeTransaction(async (client) => {
+    const accountId = await insertAccount(input, actor.id, owner.id, owner.teamId, client);
+    const contactIds: string[] = [];
+    for (const contact of contacts) {
+      const row = { ...contact, accountId };
+      if (row.isPrimary) await clearPrimary(client, accountId, actor.id);
+      contactIds.push(await insertContact(row, actor.id, client));
+    }
+    return { accountId, contactIds };
+  });
+  const id = saved.accountId;
   const created = await getAccount(id, readScope, actor);
   const context = requestContext(req);
   await recordAudit({
@@ -220,6 +233,16 @@ export async function createAccount(input: AccountInput, scope: PermissionScope,
     metadata: auditSnapshot(created),
     ...context
   });
+  for (const contactId of saved.contactIds) {
+    await recordAudit({
+      actorUserId: actor.id,
+      action: 'contact.created',
+      entityType: 'contact',
+      entityId: contactId,
+      metadata: { accountId: id, source: 'account.create' },
+      ...context
+    });
+  }
   if (input.duplicateOverrideReason) {
     await recordAudit({
       actorUserId: actor.id,
@@ -234,6 +257,7 @@ export async function createAccount(input: AccountInput, scope: PermissionScope,
 }
 
 export async function editAccount(id: string, input: AccountInput, scope: PermissionScope, actor: { id: string; teamId: string | null }, req: Request): Promise<AccountView> {
+  delete input.contacts;
   const current = await getAccount(id, scope, actor);
   if (!current.isActive) throw new AppError('Deactivated accounts cannot be edited', 409);
   const matches = await matchesFor(input, scope, actor, id);

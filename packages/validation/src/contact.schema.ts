@@ -99,3 +99,67 @@ export function validateContactPayload(body: unknown): ContactValidation {
     }
   };
 }
+
+const ACCOUNT_PLACEHOLDER = '00000000-0000-4000-8000-000000000001';
+
+function contactIdentity(contact: ContactInput): string {
+  return `${contact.fullName.toLowerCase()}|${contact.emailKey ?? ''}|${contact.mobileKey ?? ''}`;
+}
+
+export function validateAssociatedContacts(raw: unknown): { errors: Record<string, string>; contacts: ContactInput[] } {
+  if (raw === undefined) return { errors: {}, contacts: [] };
+  if (!Array.isArray(raw)) return { errors: { contacts: 'Associated contacts must be a list' }, contacts: [] };
+  if (raw.length > 20) return { errors: { contacts: 'Add at most 20 associated contacts' }, contacts: [] };
+
+  const errors: Record<string, string> = {};
+  const parsed: ContactInput[] = [];
+  raw.forEach((item, index) => {
+    const source = typeof item === 'object' && item !== null ? item as Record<string, unknown> : {};
+    const blank = ['fullName', 'designation', 'email', 'mobile', 'buyingRole'].every((key) => String(source[key] ?? '').trim() === '')
+      && source.isPrimary !== true;
+    if (blank) return;
+    const result = validateContactPayload({
+      ...source,
+      accountId: ACCOUNT_PLACEHOLDER,
+      department: null,
+      whatsappNumber: null,
+      notes: null,
+      duplicateOverrideReason: null
+    });
+    if (!result.isValid || !result.value) {
+      for (const [key, message] of Object.entries(result.errors)) {
+        if (key === 'accountId') continue;
+        errors[`contacts.${index}.${key}`] = message;
+      }
+      return;
+    }
+    parsed.push({ ...result.value, accountId: '' });
+  });
+
+  const contacts: ContactInput[] = [];
+  for (const contact of parsed) {
+    const existing = contacts.find((row) => contactIdentity(row) === contactIdentity(contact));
+    if (!existing) {
+      contacts.push(contact);
+      continue;
+    }
+    const designationConflict = Boolean(existing.designation && contact.designation && existing.designation !== contact.designation);
+    const roleConflict = Boolean(existing.buyingRole && contact.buyingRole && existing.buyingRole !== contact.buyingRole);
+    if (designationConflict || roleConflict) {
+      errors.contacts = 'The same contact is listed more than once with different details';
+      continue;
+    }
+    existing.isPrimary = existing.isPrimary || contact.isPrimary;
+    existing.designation = existing.designation ?? contact.designation;
+    existing.buyingRole = existing.buyingRole ?? contact.buyingRole;
+    existing.email = existing.email ?? contact.email;
+    existing.emailKey = existing.emailKey ?? contact.emailKey;
+    existing.mobile = existing.mobile ?? contact.mobile;
+    existing.mobileKey = existing.mobileKey ?? contact.mobileKey;
+  }
+
+  if (contacts.filter((contact) => contact.isPrimary).length > 1) {
+    errors.contacts = 'Choose one primary contact';
+  }
+  return { errors, contacts };
+}

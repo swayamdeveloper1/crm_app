@@ -1,3 +1,5 @@
+import { ContactInput, validateAssociatedContacts } from './contact.schema';
+
 export const ACCOUNT_STATUSES = ['PROSPECT', 'QUALIFIED', 'CUSTOMER', 'INACTIVE'] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
@@ -31,6 +33,7 @@ export type AccountInput = {
   altPhoneKey: string | null;
   gstKey: string | null;
   channels?: AccountChannelInput[];
+  contacts?: ContactInput[];
 };
 
 export type AccountChannelInput = {
@@ -121,6 +124,7 @@ export function validateAccountPayload(body: unknown): AccountValidation {
   if (overrideRaw !== null && (overrideRaw.length < 8 || overrideRaw.length > 300)) {
     errors.duplicateOverrideReason = 'Give a short reason for using this account anyway';
   }
+  const contacts = readAssociatedContacts(source, errors);
 
   if (Object.keys(errors).length > 0) return { isValid: false, errors };
 
@@ -162,9 +166,17 @@ export function validateAccountPayload(body: unknown): AccountValidation {
       phoneKey,
       altPhoneKey,
       gstKey: gst ? normalizeAccountGst(gst) : null,
-      channels
+      channels,
+      contacts
     }
   };
+}
+
+function readAssociatedContacts(source: Record<string, unknown>, errors: Record<string, string>): ContactInput[] | undefined {
+  if (!Object.prototype.hasOwnProperty.call(source, 'contacts')) return undefined;
+  const parsed = validateAssociatedContacts(source.contacts);
+  Object.assign(errors, parsed.errors);
+  return parsed.contacts;
 }
 
 function readChannels(source: Record<string, unknown>, errors: Record<string, string>): AccountChannelInput[] | undefined {

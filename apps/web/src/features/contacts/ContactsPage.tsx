@@ -125,7 +125,7 @@ export function ContactsPage() {
               {result.items.map((contact) => (
                 <tr key={contact.id}>
                   <td className="b">{contact.fullName}</td>
-                  <td>{contact.accountName}</td>
+                  <td><Link to={`/dashboard/accounts/${contact.accountId}`}>{contact.accountName}</Link></td>
                   <td>{contact.designation || '—'}</td>
                   <td>{contact.department || '—'}</td>
                   <td>{contact.mobile || '—'}</td>

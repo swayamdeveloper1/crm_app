@@ -149,6 +149,63 @@ test('accounts authorization, duplicates, lifecycle, and audit', { skip: fs.exis
     const stillThere = await request(port, 'GET', `/api/accounts/${ownId}`, undefined, executive);
     assert.equal(stillThere.status, 200);
 
+    const people = await request(port, 'POST', '/api/accounts', {
+      legalName: `Acct Test People ${stamp}`,
+      displayName: `Acct Test People ${stamp}`,
+      contacts: [
+        { fullName: 'Rahul Sharma', designation: 'Director', email: `rahul.${stamp}@crmtest.local`, mobile: '9811111111', buyingRole: 'DECISION_MAKER', isPrimary: true },
+        { fullName: 'Priya Patel', designation: 'Manager', email: `priya.${stamp}@crmtest.local`, mobile: '9822222222', buyingRole: 'INFLUENCER', isPrimary: false },
+        { fullName: 'Amit Shah', designation: 'Engineer', email: `amit.${stamp}@crmtest.local`, mobile: '9833333333', buyingRole: 'END_USER', isPrimary: false },
+        { fullName: 'Amit Shah', designation: 'Engineer', email: `amit.${stamp}@crmtest.local`, mobile: '9833333333', buyingRole: 'END_USER', isPrimary: false }
+      ]
+    }, admin);
+    assert.equal(people.status, 201, people.json.message);
+    const peopleId = people.json.data.id as string;
+    const contactList = await request(port, 'GET', `/api/contacts?accountId=${peopleId}&pageSize=20`, undefined, admin);
+    assert.equal(contactList.status, 200);
+    assert.equal(contactList.json.data.length, 3);
+    const names = (contactList.json.data as { id: string; fullName: string; accountName: string; isPrimary: boolean }[]).map((row) => row.fullName).sort();
+    assert.deepEqual(names, ['Amit Shah', 'Priya Patel', 'Rahul Sharma']);
+    assert.ok((contactList.json.data as { accountName: string }[]).every((row) => row.accountName === `Acct Test People ${stamp}`));
+    const rahul = (contactList.json.data as { id: string; fullName: string; isPrimary: boolean }[]).find((row) => row.fullName === 'Rahul Sharma');
+    assert.equal(rahul?.isPrimary, true);
+    const edited = await request(port, 'PUT', `/api/contacts/${rahul!.id}`, {
+      accountId: peopleId,
+      fullName: 'Rahul S. Sharma',
+      designation: 'Director',
+      email: `rahul.${stamp}@crmtest.local`,
+      mobile: '9811111111',
+      buyingRole: 'DECISION_MAKER',
+      isPrimary: true
+    }, admin);
+    assert.equal(edited.status, 200, edited.json.message);
+    const reread = await request(port, 'GET', `/api/contacts?accountId=${peopleId}&q=${encodeURIComponent('Rahul S')}`, undefined, admin);
+    assert.equal(reread.json.data.length, 1);
+    assert.equal(reread.json.data[0].fullName, 'Rahul S. Sharma');
+    assert.equal(reread.json.data[0].id, rahul!.id);
+    const retry = await request(port, 'POST', '/api/accounts', {
+      legalName: `Acct Test People ${stamp}`,
+      displayName: `Acct Test People ${stamp}`,
+      contacts: [{ fullName: 'Rahul Sharma', email: `rahul.${stamp}@crmtest.local`, isPrimary: true }]
+    }, admin);
+    assert.equal(retry.status, 409);
+    const stillThree = await request(port, 'GET', `/api/contacts?accountId=${peopleId}&pageSize=20`, undefined, admin);
+    assert.equal(stillThree.json.pagination?.total ?? stillThree.json.data.length, 3);
+    const bad = await request(port, 'POST', '/api/accounts', {
+      legalName: `Acct Test Bad Contact ${stamp}`,
+      displayName: `Acct Test Bad Contact ${stamp}`,
+      contacts: [{ fullName: 'A' }, { fullName: 'One Primary', isPrimary: true }, { fullName: 'Two Primary', isPrimary: true }]
+    }, admin);
+    assert.equal(bad.status, 400);
+    const absent = await request(port, 'GET', `/api/accounts?q=${encodeURIComponent(`Acct Test Bad Contact ${stamp}`)}`, undefined, admin);
+    assert.equal(absent.json.data.some((row: { displayName: string }) => row.displayName === `Acct Test Bad Contact ${stamp}`), false);
+    const noContactPermission = await request(port, 'POST', '/api/accounts', {
+      legalName: `Acct Test Service People ${stamp}`,
+      displayName: `Acct Test Service People ${stamp}`,
+      contacts: [{ fullName: 'Service Contact' }]
+    }, service);
+    assert.equal(noContactPermission.status, 403);
+
     const injection = await request(port, 'POST', '/api/accounts', {
       legalName: `Acct Test '; DROP TABLE accounts; -- ${stamp}`,
       displayName: `Acct Test Safe ${stamp}`,
