@@ -1,6 +1,10 @@
+import { AdminDashboard } from '../features/dashboard/AdminDashboard';
 import { StatsGrid } from '../features/dashboard/StatsGrid';
+import { useAuth } from '../hooks/useAuth';
 
 export function DashboardPage() {
+  const { user } = useAuth();
+  if (user?.roles?.includes('ADMIN')) return <AdminDashboard />;
   return (
     <>
       <p className="crumbs">Overview</p>

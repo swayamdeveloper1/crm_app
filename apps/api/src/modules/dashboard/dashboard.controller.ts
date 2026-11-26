@@ -2,7 +2,20 @@ import { NextFunction, Request, Response } from 'express';
 import { sendSuccess } from '../../utils/response';
 import { bestScope } from '../access/accessControl';
 import { salesReport, serviceReport } from '../pipeline/pipeline.service';
+import { getExecutive } from './dashboard.executive';
 import { getStats } from './dashboard.service';
+
+export async function getExecutiveController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const preset = typeof req.query.preset === 'string' ? req.query.preset : '30d';
+    const from = typeof req.query.from === 'string' ? req.query.from : null;
+    const to = typeof req.query.to === 'string' ? req.query.to : null;
+    const data = await getExecutive({ id: req.user!.id, teamId: req.user!.teamId }, req.user?.permissions ?? [], { preset, from, to });
+    sendSuccess(res, data, 'Executive dashboard');
+  } catch (err) {
+    next(err);
+  }
+}
 
 export async function getStatsController(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

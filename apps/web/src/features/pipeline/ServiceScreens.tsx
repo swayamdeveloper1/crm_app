@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
@@ -34,11 +34,12 @@ function labelState(state?: string) {
 
 export function ComplaintsPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState<Complaint[] | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('');
-  const [sla, setSla] = useState('');
+  const [status, setStatus] = useState(searchParams.get('status') ?? '');
+  const [sla, setSla] = useState(searchParams.get('sla') ?? '');
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState({ totalPages: 0, total: 0 });
   const [loading, setLoading] = useState(true);

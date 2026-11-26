@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
@@ -9,8 +9,9 @@ type Page = { items: Enquiry[]; total: number; page: number; pageSize: number };
 
 export function EnquiriesPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(searchParams.get('status') ?? '');
   const [priority, setPriority] = useState('');
   const [sourceId, setSourceId] = useState('');
   const [categoryId, setCategoryId] = useState('');

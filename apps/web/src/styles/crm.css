@@ -295,6 +295,60 @@ button.rp-module-head:hover { background: var(--surface); }
   .rp-review { grid-template-columns: 1fr; }
   .rp-page-head { align-items: flex-start; }
 }
+.bi section { margin-top: 18px; }
+.bi h2 { font-size: 16px; margin-bottom: 10px; }
+.bi-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.bi-filters button, .bi-custom input { border: 1px solid var(--border); background: var(--surface); color: var(--heading); border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 12.5px; }
+.bi-filters button.on { background: var(--heading); color: #fff; border-color: var(--heading); }
+:root[data-theme='dark'] .bi-filters button.on { background: var(--primary-light); color: #042833; border-color: var(--primary-light); }
+.bi-custom { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 10px; }
+.bi-custom label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--heading); }
+.bi-custom input { border-radius: 10px; min-height: 36px; }
+.bi-kpis, .bi-ops { display: grid; gap: 12px; }
+.bi-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bi-ops { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bi-charts, .bi-split, .bi-lower { display: grid; gap: 12px; margin-top: 12px; }
+.bi-charts { grid-template-columns: minmax(0, 1.45fr) minmax(280px, .9fr); }
+.bi-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.bi-lower { grid-template-columns: minmax(0, 1.15fr) minmax(300px, .85fr); align-items: start; }
+.bi-kpi { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit; min-height: 132px; }
+.bi-kpi.compact { min-height: 112px; }
+.bi-kpi-icon { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--info-bg); color: var(--heading); }
+.bi-trend { font-size: 12px; font-weight: 650; color: var(--text-muted); }
+.bi-trend.up { color: var(--ok); }
+.bi-trend.down { color: var(--bad); }
+.bi-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.bi-legend button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--heading); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
+.bi-legend button.off { opacity: .45; }
+.bi-legend i { width: 8px; height: 8px; border-radius: 99px; }
+.bi svg { width: 100%; height: auto; display: block; }
+.bi-axis { fill: var(--text-muted); font-size: 11px; }
+.bi-gridline { stroke: var(--border); stroke-width: 1; }
+.bi-guide { stroke: var(--text-muted); stroke-dasharray: 3 3; }
+.bi-tip { margin-top: 6px; font-size: 12.5px; }
+.bi-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
+.bi-bars { display: grid; gap: 10px; }
+.bi-bar-label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.bi-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.bi-metrics div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bi-metrics strong { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 18px; color: var(--heading); }
+.bi-stack { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--gray-light); margin-top: 12px; }
+.bi-stack .done { background: #03704e; }
+.bi-stack .open { background: #003c52; }
+.bi-stack .late { background: #b3261e; }
+.bi-card-head { display: flex; align-items: center; gap: 8px; }
+.bi-card-head h3 { margin-bottom: 0; }
+.bi-feed { list-style: none; display: grid; gap: 8px; margin-top: 8px; }
+.bi-feed a { display: grid; gap: 2px; padding: 8px; border-radius: 10px; color: inherit; }
+.bi-feed a:hover { background: var(--bg-alt); }
+.bi-feed time { font-size: 12px; color: var(--text-muted); }
+@media (max-width: 1100px) {
+  .bi-kpis, .bi-ops { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bi-charts, .bi-split, .bi-lower { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .bi-kpis, .bi-ops, .bi-metrics { grid-template-columns: 1fr; }
+}
 @media (prefers-reduced-motion: reduce) {
   .crm, .crm * { animation: none !important; transition: none !important; }
   .crm-nav, .crm-content { scroll-behavior: auto; }

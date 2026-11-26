@@ -132,11 +132,12 @@ function RelatedPickers({ accountId, contactId, projectId, onContact, onProject 
 }
 
 export function OpportunitiesPage() {
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('');
-  const [stage, setStage] = useState('');
+  const [status, setStatus] = useState(searchParams.get('status') ?? '');
+  const [stage, setStage] = useState(searchParams.get('stage') ?? '');
   const [closeFrom, setCloseFrom] = useState('');
   const [closeTo, setCloseTo] = useState('');
   const [page, setPage] = useState(1);
@@ -419,10 +420,11 @@ export function OpportunityDetail() {
 
 export function QuotationsPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState<Quotation[] | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(searchParams.get('status') ?? '');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
@@ -653,8 +655,10 @@ export function QuotationDetail() {
 }
 
 export function TasksPage() {
+  const [searchParams] = useSearchParams();
+  const overdue = searchParams.get('overdue') === 'true';
   const [mine, setMine] = useState(false);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(searchParams.get('status') ?? '');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<Task[] | null>(null);
@@ -665,6 +669,7 @@ export function TasksPage() {
     const params = new URLSearchParams({ page: String(page), pageSize: '25' });
     if (mine) params.set('mine', 'true');
     if (status) params.set('status', status);
+    if (overdue) params.set('overdue', 'true');
     if (query.trim()) params.set('q', query.trim());
     let cancelled = false;
     setLoading(true);
@@ -679,11 +684,11 @@ export function TasksPage() {
       .catch((err: unknown) => { if (!cancelled) setError(messageOf(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [mine, status, query, page]);
+  }, [mine, status, query, page, overdue]);
   return (
     <>
       <p className="crumbs">Sales</p>
-      <div className="crm-head"><div><h1>Follow-ups and tasks</h1></div><Link className="btn btn-primary" to="/dashboard/tasks/new">Add task</Link></div>
+      <div className="crm-head"><div><h1>Follow-ups and tasks</h1>{overdue ? <p>Showing tasks that are still open and past due.</p> : null}</div><Link className="btn btn-primary" to="/dashboard/tasks/new">Add task</Link></div>
       <div className="tabs" style={{ marginBottom: 16 }}>
         <button className={mine ? '' : 'on'} type="button" onClick={() => { setMine(false); setPage(1); }}>Visible tasks</button>
         <button className={mine ? 'on' : ''} type="button" onClick={() => { setMine(true); setPage(1); }}>My tasks</button>
