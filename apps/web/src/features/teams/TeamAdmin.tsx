@@ -4,6 +4,11 @@ import { collectPages } from '../../services/pages';
 import { ListPager } from '../pipeline/ListPager';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
+import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
+import { DataTable } from '../../components/crm/DataTable';
+import { EmptyState, Notice } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { StatusBadge } from '../../components/crm/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { InputField } from '../../components/forms/InputField';
 
@@ -29,10 +34,17 @@ export function TeamAdmin() {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState({ totalPages: 0, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState<TeamRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
+  const [q, setQ] = useState('');
+  const [draft, setDraft] = useState('');
 
   const load = () => {
     setLoading(true);
     const params = new URLSearchParams({ page: String(page), pageSize: '25' });
+    if (q.trim()) params.set('q', q.trim());
     if (!showInactive) params.set('isActive', 'true');
     apiRequest(`/teams?${params.toString()}`)
       .then((res) => {
@@ -49,7 +61,7 @@ export function TeamAdmin() {
     }
   };
 
-  useEffect(load, [manage, page, showInactive]);
+  useEffect(load, [manage, page, showInactive, q]);
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -64,10 +76,33 @@ export function TeamAdmin() {
     }
   };
 
+  const retire = async () => {
+    if (!pending || busy) return;
+    setBusy(true);
+    setNotice('');
+    setError('');
+    try {
+      await apiRequest(`/teams/${pending.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: false }) });
+      setNoticeTone('ok');
+      setNotice(`${pending.name} is inactive. Members stay assigned, and the team is not deleted.`);
+      setPending(null);
+      load();
+    } catch (err: unknown) {
+      setNoticeTone('bad');
+      setNotice(err instanceof Error ? err.message : 'The team could not be deactivated');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const managers = users.filter((person) => person.is_active && (person.roles.includes('ADMIN') || person.roles.includes('SALES_MANAGER')));
   const visible = teams.filter((team) => showInactive || team.is_active);
 
   return (
+    <>
+    <p className="crumbs">Administration</p>
+    <div className="crm-head"><div><h1>Teams</h1><p>Each person can belong to one team, and each team has one manager. Inactive teams stay in this directory when you include them.</p></div></div>
+    {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
     <div className="crm-grid g2">
       {manage && (
         <form className="crm-card" onSubmit={create}>
@@ -93,10 +128,18 @@ export function TeamAdmin() {
           </select>
         </div>
         {!manage && error && <div role="alert" className="text-sm text-danger">{error}</div>}
-        <div className="tbl-wrap">
-          <table>
+        <form className="crm-filters" onSubmit={(event) => { event.preventDefault(); setPage(1); setQ(draft); }}>
+          <label className="crm-search" style={{ maxWidth: 'none' }}>
+            <input aria-label="Search teams" value={draft} placeholder="Search by team name" onChange={(event) => setDraft(event.target.value)} />
+          </label>
+          <button className="btn btn-outline" type="submit">Search</button>
+        </form>
+        {loading && teams.length === 0 ? <div className="crm-skel" aria-busy="true" /> : null}
+        {!loading && visible.length === 0 ? <EmptyState title="No teams in this view" /> : null}
+        {visible.length > 0 ? (
+        <DataTable caption="Teams">
             <thead>
-              <tr><th>Team</th><th>Manager</th><th>Members</th><th>Status</th></tr>
+              <tr><th>Team</th><th>Manager</th><th>Members</th><th>Status</th><th className="col-actions">Actions</th></tr>
             </thead>
             <tbody>
               {visible.map((team) => (
@@ -104,16 +147,26 @@ export function TeamAdmin() {
                   <td>{team.name}</td>
                   <td>{team.manager_name || 'No manager'}</td>
                   <td>{team.member_ids.length}</td>
-                  <td><span className={`badge ${team.is_active ? 'b-ok' : 'b-warn'}`}>{team.is_active ? 'Active' : 'Inactive'}</span></td>
+                  <td><StatusBadge value={team.is_active ? 'ACTIVE' : 'INACTIVE'} /></td>
+                  <td className="col-actions">
+                    <RowActions
+                      onDeactivate={manage && team.is_active ? () => setPending(team) : undefined}
+                      deactivateTitle="Deactivate"
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
-        {loading && teams.length === 0 ? <div className="crm-skel" aria-busy="true" /> : null}
-        {visible.length === 0 && !loading && <p className="empty">No teams in this view.</p>}
+        </DataTable>
+        ) : null}
         <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
       </section>
     </div>
+    {pending ? (
+      <ConfirmDialog title={`Deactivate ${pending.name}?`} confirmLabel="Deactivate team" busy={busy} onConfirm={retire} onCancel={() => { if (!busy) setPending(null); }}>
+        <p>Members stay on this team. The team is hidden from the active list and is not deleted.</p>
+      </ConfirmDialog>
+    ) : null}
+  </>
   );
 }

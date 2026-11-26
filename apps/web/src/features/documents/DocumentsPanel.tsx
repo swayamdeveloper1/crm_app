@@ -2,6 +2,10 @@ import { FormEvent, useEffect, useState } from 'react';
 import { apiBinary, apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
+import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
+import { DataTable } from '../../components/crm/DataTable';
+import { Notice } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
 import { ListPager } from '../pipeline/ListPager';
 
 const MIME: Record<string, string> = {
@@ -39,11 +43,13 @@ export function DocumentsPanel({ parentType, parentId }: { parentType: string; p
   const [rows, setRows] = useState<DocumentRow[] | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState({ totalPages: 0, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState<DocumentRow | null>(null);
 
   useEffect(() => {
     setError('');
@@ -93,23 +99,29 @@ export function DocumentsPanel({ parentType, parentId }: { parentType: string; p
         'X-Document-Filename': encodeURIComponent(file.name),
         'X-Document-Mime': mime
       });
+      setNoticeTone('ok');
       setNotice(saved.message);
       event.currentTarget.reset();
       setAttempt((current) => current + 1);
     } catch (err: unknown) {
+      setNoticeTone('bad');
       setNotice(err instanceof Error ? err.message : 'The file could not be recorded');
     } finally {
       setBusy(false);
     }
   };
 
-  const remove = async (id: string) => {
+  const remove = async () => {
+    if (!pending || busy) return;
     setBusy(true);
     try {
-      await apiRequest(`/documents/${id}`, { method: 'DELETE' });
-      setNotice('Document metadata removed. No file was stored.');
+      await apiRequest(`/documents/${pending.id}`, { method: 'DELETE' });
+      setNoticeTone('ok');
+      setNotice(`${pending.originalFilename} was removed from this record. The audit entry stays.`);
+      setPending(null);
       setAttempt((current) => current + 1);
     } catch (err: unknown) {
+      setNoticeTone('bad');
       setNotice(err instanceof Error ? err.message : 'The document could not be removed');
     } finally {
       setBusy(false);
@@ -127,31 +139,34 @@ export function DocumentsPanel({ parentType, parentId }: { parentType: string; p
           <button className="btn btn-outline" type="submit" disabled={busy}>Record mock upload</button>
         </form>
       ) : null}
-      {notice ? <p role="status">{notice}</p> : null}
+      {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
       {error ? <p role="alert">{error}</p> : null}
       {!rows && !error ? <p className="muted">Loading documents.</p> : null}
       {rows && rows.length === 0 ? <p className="muted">No documents yet.</p> : null}
       {rows && rows.length > 0 ? (
-        <div className="tbl-wrap">
-          <table>
-            <thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded by</th><th>Uploaded</th><th>Status</th>{canWrite ? <th></th> : null}</tr></thead>
+        <DataTable caption="Documents">
+            <thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded by</th><th>Uploaded</th><th>Status</th>{canWrite ? <th className="col-actions">Actions</th> : null}</tr></thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id}>
-                  <td>{row.originalFilename}</td>
+                  <td><span className="clip" title={row.originalFilename}>{row.originalFilename}</span></td>
                   <td>{row.fileExtension.toUpperCase()}</td>
                   <td>{Math.ceil(row.fileSize / 1024)} KB</td>
                   <td>{row.uploaderName}</td>
                   <td>{new Date(row.createdAt).toLocaleString()}</td>
                   <td>{row.storageStatus === 'MOCK_NOT_PERSISTED' ? 'Not stored' : row.storageStatus}</td>
-                  {canWrite ? <td><button className="btn btn-outline" type="button" disabled={busy} onClick={() => remove(row.id)}>Remove</button></td> : null}
+                  {canWrite ? <td className="col-actions"><RowActions onDelete={() => setPending(row)} deleteTitle="Remove document" /></td> : null}
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </DataTable>
       ) : null}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
+      {pending ? (
+        <ConfirmDialog title={`Remove ${pending.originalFilename}?`} confirmLabel="Remove document" busy={busy} onConfirm={remove} onCancel={() => { if (!busy) setPending(null); }}>
+          <p>This hides the document on this record. The parent account, quotation, or complaint is not changed, and the audit entry stays.</p>
+        </ConfirmDialog>
+      ) : null}
     </section>
   );
 }

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { AccountOption, BUYING_ROLES, Contact, ContactMatch, EMPTY_CONTACT } from './types';
 
 type Fields = typeof EMPTY_CONTACT;
@@ -34,6 +35,7 @@ export function ContactForm() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
+  const unsaved = useUnsavedChanges();
 
   useEffect(() => {
     collectPages<AccountOption>('/accounts?isActive=true&sort=displayName&direction=asc')
@@ -64,6 +66,7 @@ export function ContactForm() {
       body: JSON.stringify(body(reason))
     });
     const saved = res.data as Contact;
+    unsaved.clearDirty();
     navigate(`/dashboard/contacts/${saved.id}`, { state: { notice: id ? 'Contact updated.' : 'Contact created.' } });
   };
 
@@ -108,12 +111,12 @@ export function ContactForm() {
       <p className="crumbs"><Link to="/dashboard/contacts">Contacts</Link> / {id ? 'Edit' : 'Add'}</p>
       <div className="crm-head"><div><h1>{id ? 'Edit contact' : 'Add contact'}</h1><p>The contact is stored on the selected account.</p></div></div>
       {message ? <div className="crm-card" role="alert" style={{ marginBottom: 16 }}>{message}</div> : null}
-      <form className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 16 }} onSubmit={(event) => submit(event)}>
+      <form className="form-stack" onChange={unsaved.markDirty} onSubmit={(event) => submit(event)}>
         <section className="crm-card">
           <h3>Contact details</h3>
           <div className="crm-grid g2">
-            <Field label="Full name" value={fields.fullName} error={errors.fullName} placeholder="Enter the contact person's full name" onChange={(value) => set('fullName', value)} />
-            <label className="crm-field">Account
+            <Field label="Full name" required value={fields.fullName} error={errors.fullName} placeholder="Enter the contact person's full name" onChange={(value) => set('fullName', value)} />
+            <label className="crm-field"><span>Account<abbr className="req" title="Required">*</abbr></span>
               <select value={fields.accountId} onChange={(event) => set('accountId', event.target.value)} aria-invalid={Boolean(errors.accountId)}>
                 <option value="">Select an account</option>
                 {!knownAccount && fields.accountId ? <option value={fields.accountId}>Current account</option> : null}
@@ -158,7 +161,7 @@ export function ContactForm() {
         </section>
         <div className="crm-row">
           <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save contact'}</button>
-          <Link className="btn btn-outline" to={id ? `/dashboard/contacts/${id}` : '/dashboard/contacts'}>Cancel</Link>
+          <Link className="btn btn-outline" to={id ? `/dashboard/contacts/${id}` : '/dashboard/contacts'} onClick={unsaved.guard}>Cancel</Link>
         </div>
       </form>
       {matches ? (
@@ -205,10 +208,11 @@ function MatchList({ matches }: { matches: ContactMatch[] }) {
   );
 }
 
-function Field({ label, value, error, onChange, placeholder }: { label: string; value: string; error?: string; onChange: (value: string) => void; placeholder?: string }) {
+function Field({ label, value, error, onChange, placeholder, required }: { label: string; value: string; error?: string; onChange: (value: string) => void; placeholder?: string; required?: boolean }) {
   return (
-    <label className="crm-field">{label}
-      <input value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} aria-invalid={Boolean(error)} />
+    <label className="crm-field">
+      <span>{label}{required ? <abbr className="req" title="Required">*</abbr> : null}</span>
+      <input value={value} placeholder={placeholder} required={required} onChange={(event) => onChange(event.target.value)} aria-invalid={Boolean(error)} />
       {error ? <span className="text-danger">{error}</span> : null}
     </label>
   );

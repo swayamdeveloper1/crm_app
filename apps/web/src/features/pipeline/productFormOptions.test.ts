@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { optionIdAfterOptionsLoad } from './productFormOptions';
+import { optionIdAfterOptionsLoad } from './productFormOptions.ts';
 
 const day = 'd5bb1a2d-c6d0-4d11-b778-95f6caa214c5';
 const each = '42b486a0-485c-41ce-a657-1607b7d67fea';

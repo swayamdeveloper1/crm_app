@@ -4,6 +4,13 @@ import { apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
+import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
+import { DataTable } from '../../components/crm/DataTable';
+import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { SortHeader } from '../../components/crm/SortHeader';
+import { StatusBadge } from '../../components/crm/StatusBadge';
+import { ListPager } from '../pipeline/ListPager';
 import { BUYING_ROLES, Contact } from './types';
 
 type Page = { items: Contact[]; total: number; page: number; pageSize: number };
@@ -21,8 +28,12 @@ export function ContactsPage() {
   const [result, setResult] = useState<Page | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
   const [accountError, setAccountError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState<Contact | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     collectPages<{ id: string; displayName: string }>('/accounts?sort=displayName&direction=asc')
@@ -70,6 +81,23 @@ export function ContactsPage() {
 
   const pages = result ? Math.max(Math.ceil(result.total / result.pageSize), 1) : 1;
   const roleLabel = (value: string | null) => BUYING_ROLES.find((item) => item.value === value)?.label ?? '—';
+  const deactivate = async () => {
+    if (!pending || busy) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      await apiRequest(`/contacts/${pending.id}/deactivate`, { method: 'PATCH', body: '{}' });
+      setNoticeTone('ok');
+      setNotice(`${pending.fullName} is inactive. The contact record is still here.`);
+      setPending(null);
+      setAttempt((current) => current + 1);
+    } catch (err: unknown) {
+      setNoticeTone('bad');
+      setNotice(err instanceof Error ? err.message : 'The contact could not be deactivated');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
@@ -81,9 +109,10 @@ export function ContactsPage() {
         </div>
         {can(user, 'contacts.write') ? <Link className="btn btn-primary" to="/dashboard/contacts/new">Add contact</Link> : null}
       </div>
-      <form className="crm-row" onSubmit={search} style={{ marginBottom: 16 }}>
+      {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
+      <form className="crm-filters" onSubmit={search}>
         <label className="crm-search" style={{ maxWidth: 'none' }}>
-          <input name="q" aria-label="Search contacts" defaultValue={q} />
+          <input name="q" aria-label="Search contacts" placeholder="Search by name, email, or phone" defaultValue={q} />
         </label>
         <button className="btn btn-outline" type="submit">Search</button>
         <select aria-label="Account" value={accountId} onChange={(event) => { setPage(1); setAccountId(event.target.value); }}>
@@ -101,57 +130,56 @@ export function ContactsPage() {
           <option value="false">Inactive</option>
         </select>
       </form>
-      {loading ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {error ? <div className="crm-card empty" role="alert"><p>{error}</p><button className="btn btn-outline" type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div> : null}
-      {!loading && !error && result && result.items.length === 0 ? <div className="crm-card empty"><p className="b">No contacts yet</p><p>Contacts you add will be listed here.</p></div> : null}
-      {!loading && !error && result && result.items.length > 0 ? (
-        <div className="tbl-wrap">
-          <table>
+      {loading && !result ? <LoadingState /> : null}
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
+      {!loading && !error && result && result.items.length === 0 ? <EmptyState title="No contacts yet"><p>Contacts you add will be listed here.</p></EmptyState> : null}
+      {!error && result && result.items.length > 0 ? (
+        <DataTable caption="Contacts">
             <thead>
               <tr>
-                <Sort label="Name" column="fullName" sort={sort} direction={direction} onSort={toggleSort} />
-                <Sort label="Account" column="accountName" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Name" column="fullName" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Account" column="accountName" sort={sort} direction={direction} onSort={toggleSort} />
                 <th>Designation</th>
                 <th>Department</th>
                 <th>Mobile</th>
                 <th>Email</th>
-                <Sort label="Buying role" column="buyingRole" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Buying role" column="buyingRole" sort={sort} direction={direction} onSort={toggleSort} />
                 <th>Primary</th>
                 <th>Status</th>
-                <th>Actions</th>
+                <th className="col-actions">Actions</th>
               </tr>
             </thead>
             <tbody>
               {result.items.map((contact) => (
                 <tr key={contact.id}>
-                  <td className="b">{contact.fullName}</td>
+                  <td className="b"><span className="clip" title={contact.fullName}>{contact.fullName}</span></td>
                   <td><Link to={`/dashboard/accounts/${contact.accountId}`}>{contact.accountName}</Link></td>
                   <td>{contact.designation || '—'}</td>
                   <td>{contact.department || '—'}</td>
                   <td>{contact.mobile || '—'}</td>
-                  <td>{contact.email || '—'}</td>
+                  <td><span className="clip" title={contact.email || ''}>{contact.email || '—'}</span></td>
                   <td>{roleLabel(contact.buyingRole)}</td>
                   <td>{contact.isPrimary ? 'Primary' : '—'}</td>
-                  <td>{contact.isActive ? 'Active' : 'Inactive'}</td>
-                  <td><Link to={`/dashboard/contacts/${contact.id}`}>Open</Link></td>
+                  <td><StatusBadge value={contact.isActive ? 'ACTIVE' : 'INACTIVE'} /></td>
+                  <td className="col-actions">
+                    <RowActions
+                      viewTo={`/dashboard/contacts/${contact.id}`}
+                      editTo={can(user, 'contacts.write') && contact.isActive ? `/dashboard/contacts/${contact.id}/edit` : undefined}
+                      onDeactivate={can(user, 'contacts.deactivate') && contact.isActive ? () => setPending(contact) : undefined}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </DataTable>
       ) : null}
-      {result && result.total > result.pageSize ? (
-        <div className="crm-row" style={{ marginTop: 12 }}>
-          <button className="btn btn-outline btn-sm" type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
-          <span className="small">Page {page} of {pages}</span>
-          <button className="btn btn-outline btn-sm" type="button" disabled={page >= pages} onClick={() => setPage((current) => current + 1)}>Next</button>
-        </div>
+      {result ? <ListPager page={page} totalPages={pages} total={result.total} loading={loading} onPage={setPage} /> : null}
+      {pending ? (
+        <ConfirmDialog title={`Deactivate ${pending.fullName}?`} confirmLabel="Deactivate contact" busy={busy} onConfirm={deactivate} onCancel={() => { if (!busy) setPending(null); }}>
+          <p>This keeps the contact on {pending.accountName}. The account and other records are not removed.</p>
+          <p>An inactive contact cannot be edited. Nothing is permanently deleted.</p>
+        </ConfirmDialog>
       ) : null}
     </>
   );
-}
-
-function Sort({ label, column, sort, direction, onSort }: { label: string; column: string; sort: string; direction: string; onSort: (column: string) => void }) {
-  const mark = sort === column ? (direction === 'asc' ? ' ↑' : ' ↓') : '';
-  return <th><button type="button" onClick={() => onSort(column)}>{label}{mark}</button></th>;
 }

@@ -3,6 +3,14 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
+import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
+import { DataTable } from '../../components/crm/DataTable';
+import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { SortHeader } from '../../components/crm/SortHeader';
+import { StatusBadge } from '../../components/crm/StatusBadge';
+import { statusLabel } from '../../components/crm/statusTone';
+import { ListPager } from '../pipeline/ListPager';
 import { OwnerChoice, PROJECT_STATUSES, Project } from './types';
 
 type Page = { items: Project[]; total: number; page: number; pageSize: number };
@@ -21,7 +29,11 @@ export function ProjectsPage() {
   const [result, setResult] = useState<Page | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
   const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState<Project | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!can(user, 'projects.write')) return;
@@ -69,6 +81,23 @@ export function ProjectsPage() {
   };
 
   const pages = result ? Math.max(Math.ceil(result.total / result.pageSize), 1) : 1;
+  const deactivate = async () => {
+    if (!pending || busy) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      await apiRequest(`/projects/${pending.id}/deactivate`, { method: 'PATCH', body: '{}' });
+      setNoticeTone('ok');
+      setNotice(`${pending.name} is inactive. The project record is still here.`);
+      setPending(null);
+      setAttempt((current) => current + 1);
+    } catch (err: unknown) {
+      setNoticeTone('bad');
+      setNotice(err instanceof Error ? err.message : 'The project could not be deactivated');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
@@ -80,14 +109,15 @@ export function ProjectsPage() {
         </div>
         {can(user, 'projects.write') ? <Link className="btn btn-primary" to="/dashboard/projects/new">Add project</Link> : null}
       </div>
-      <form className="crm-row" onSubmit={search} style={{ marginBottom: 16 }}>
+      {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
+      <form className="crm-filters" onSubmit={search}>
         <label className="crm-search" style={{ maxWidth: 'none' }}>
-          <input name="q" aria-label="Search projects" defaultValue={q} />
+          <input name="q" aria-label="Search projects" placeholder="Search by name or project code" defaultValue={q} />
         </label>
         <button className="btn btn-outline" type="submit">Search</button>
         <select aria-label="Status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
           <option value="">All statuses</option>
-          {PROJECT_STATUSES.map((item) => <option key={item}>{item}</option>)}
+          {PROJECT_STATUSES.map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
         </select>
         <select aria-label="Active state" value={active} onChange={(event) => { setPage(1); setActive(event.target.value); }}>
           <option value="">Active and inactive</option>
@@ -101,49 +131,48 @@ export function ProjectsPage() {
           </select>
         ) : null}
       </form>
-      {loading ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {error ? <div className="crm-card empty" role="alert"><p>{error}</p><button className="btn btn-outline" type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div> : null}
-      {!loading && !error && result && result.items.length === 0 ? <div className="crm-card empty"><p className="b">No projects yet</p><p>Projects you add will be listed here.</p></div> : null}
-      {!loading && !error && result && result.items.length > 0 ? (
-        <div className="tbl-wrap">
-          <table>
+      {loading && !result ? <LoadingState /> : null}
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
+      {!loading && !error && result && result.items.length === 0 ? <EmptyState title="No projects yet"><p>Projects you add will be listed here.</p></EmptyState> : null}
+      {!error && result && result.items.length > 0 ? (
+        <DataTable caption="Projects">
             <thead>
               <tr>
-                <Sort label="Project code" column="projectCode" sort={sort} direction={direction} onSort={toggleSort} />
-                <Sort label="Project name" column="name" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Project code" column="projectCode" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Project name" column="name" sort={sort} direction={direction} onSort={toggleSort} />
                 <th>Account</th>
-                <Sort label="Status" column="status" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Status" column="status" sort={sort} direction={direction} onSort={toggleSort} />
                 <th>Owner</th>
-                <th>Actions</th>
+                <th className="col-actions">Actions</th>
               </tr>
             </thead>
             <tbody>
               {result.items.map((project) => (
                 <tr key={project.id}>
                   <td className="b">{project.projectCode}</td>
-                  <td>{project.name}</td>
+                  <td><span className="clip" title={project.name}>{project.name}</span></td>
                   <td>{project.accountName}</td>
-                  <td>{project.status}{project.isActive ? '' : ' · inactive'}</td>
+                  <td><StatusBadge value={project.isActive ? project.status : 'INACTIVE'} /></td>
                   <td>{project.ownerName}</td>
-                  <td><Link to={`/dashboard/projects/${project.id}`}>Open</Link></td>
+                  <td className="col-actions">
+                    <RowActions
+                      viewTo={`/dashboard/projects/${project.id}`}
+                      editTo={can(user, 'projects.write') && project.isActive ? `/dashboard/projects/${project.id}/edit` : undefined}
+                      onDeactivate={can(user, 'projects.deactivate') && project.isActive ? () => setPending(project) : undefined}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </DataTable>
       ) : null}
-      {result && result.total > result.pageSize ? (
-        <div className="crm-row" style={{ marginTop: 12 }}>
-          <button className="btn btn-outline btn-sm" type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
-          <span className="small">Page {page} of {pages}</span>
-          <button className="btn btn-outline btn-sm" type="button" disabled={page >= pages} onClick={() => setPage((current) => current + 1)}>Next</button>
-        </div>
+      {result ? <ListPager page={page} totalPages={pages} total={result.total} loading={loading} onPage={setPage} /> : null}
+      {pending ? (
+        <ConfirmDialog title={`Deactivate ${pending.name}?`} confirmLabel="Deactivate project" busy={busy} onConfirm={deactivate} onCancel={() => { if (!busy) setPending(null); }}>
+          <p>This keeps {pending.projectCode} on {pending.accountName}. Linked enquiries and visits stay in place.</p>
+          <p>The project cannot be edited after it is inactive. Nothing is permanently deleted.</p>
+        </ConfirmDialog>
       ) : null}
     </>
   );
-}
-
-function Sort({ label, column, sort, direction, onSort }: { label: string; column: string; sort: string; direction: string; onSort: (column: string) => void }) {
-  const mark = sort === column ? (direction === 'asc' ? ' ↑' : ' ↓') : '';
-  return <th><button type="button" onClick={() => onSort(column)}>{label}{mark}</button></th>;
 }

@@ -10,6 +10,7 @@ import { Enquiry } from '../enquiries/types';
 import { ActivityHistory } from '../pipeline/ActivityHistory';
 import { DocumentsPanel } from '../documents/DocumentsPanel';
 import { ListPager } from '../pipeline/ListPager';
+import { RowActions } from '../../components/crm/RowActions';
 import { formatMoney } from '../../lib/money';
 
 const NEXT: Record<string, string | undefined> = { PROSPECT: 'QUALIFIED', QUALIFIED: 'CUSTOMER' };
@@ -164,7 +165,7 @@ export function AccountDetail() {
         permission="contacts.read"
         empty="No contacts for this account."
         action={can(user, 'contacts.write') && account.isActive ? <Link className="btn btn-outline" to={`/dashboard/contacts/new?accountId=${account.id}`}>Add contact</Link> : null}
-        columns={['Name', 'Buying role', 'Designation', 'Mobile', 'Email', 'Primary', 'Status', '']}
+        columns={['Name', 'Buying role', 'Designation', 'Mobile', 'Email', 'Primary', 'Status', 'Actions']}
         render={(contact) => (
           <tr key={contact.id}>
             <td className="b">{contact.fullName}</td>
@@ -174,9 +175,11 @@ export function AccountDetail() {
             <td>{contact.email || '—'}</td>
             <td>{contact.isPrimary ? 'Primary' : '—'}</td>
             <td>{contact.isActive ? 'Active' : 'Inactive'}</td>
-            <td>
-              <Link to={`/dashboard/contacts/${contact.id}`}>Open</Link>
-              {can(user, 'contacts.write') && contact.isActive ? <> · <Link to={`/dashboard/contacts/${contact.id}/edit`}>Edit</Link></> : null}
+            <td className="col-actions">
+              <RowActions
+                viewTo={`/dashboard/contacts/${contact.id}`}
+                editTo={can(user, 'contacts.write') && contact.isActive ? `/dashboard/contacts/${contact.id}/edit` : undefined}
+              />
             </td>
           </tr>
         )}
@@ -188,14 +191,19 @@ export function AccountDetail() {
         permission="projects.read"
         empty="No projects for this account."
         action={can(user, 'projects.write') && account.isActive ? <Link className="btn btn-outline" to={`/dashboard/projects/new?accountId=${account.id}`}>Add project</Link> : null}
-        columns={['Code', 'Name', 'Status', 'Owner', '']}
+        columns={['Code', 'Name', 'Status', 'Owner', 'Actions']}
         render={(project) => (
           <tr key={project.id}>
             <td className="b">{project.projectCode}</td>
             <td>{project.name}</td>
             <td>{project.status}</td>
             <td>{project.ownerName}</td>
-            <td><Link to={`/dashboard/projects/${project.id}`}>Open</Link></td>
+            <td className="col-actions">
+              <RowActions
+                viewTo={`/dashboard/projects/${project.id}`}
+                editTo={can(user, 'projects.write') && project.isActive ? `/dashboard/projects/${project.id}/edit` : undefined}
+              />
+            </td>
           </tr>
         )}
       />
@@ -206,16 +214,18 @@ export function AccountDetail() {
         permission="enquiries.read"
         empty="No enquiries for this account."
         action={can(user, 'enquiries.write') && account.isActive ? <Link className="btn btn-outline" to={`/dashboard/enquiries/new?accountId=${account.id}`}>Add enquiry</Link> : null}
-        columns={['Number', 'Title', 'Status', 'Owner', '']}
+        columns={['Number', 'Title', 'Status', 'Owner', 'Actions']}
         render={(enquiry) => (
           <tr key={enquiry.id}>
             <td className="b">{enquiry.enquiryNo}</td>
             <td>{enquiry.title}</td>
             <td>{enquiry.status}</td>
             <td>{enquiry.ownerName}</td>
-            <td>
-              <Link to={`/dashboard/enquiries/${enquiry.id}`}>Open</Link>
-              {enquiry.opportunityId ? <> · <Link to={`/dashboard/opportunities/${enquiry.opportunityId}`}>Opportunity</Link></> : null}
+            <td className="col-actions">
+              <RowActions
+                viewTo={`/dashboard/enquiries/${enquiry.id}`}
+                editTo={can(user, 'enquiries.write') ? `/dashboard/enquiries/${enquiry.id}/edit` : undefined}
+              />
             </td>
           </tr>
         )}
@@ -226,14 +236,14 @@ export function AccountDetail() {
         accountId={account.id}
         permission="opportunities.read"
         empty="No opportunities for this account."
-        columns={['Number', 'Title', 'Stage', 'Status', '']}
+        columns={['Number', 'Title', 'Stage', 'Status', 'Actions']}
         render={(row) => (
           <tr key={row.id}>
             <td className="b">{row.opportunityNo}</td>
             <td>{row.title}</td>
             <td>{row.stageLabel}</td>
             <td>{row.status}</td>
-            <td><Link to={`/dashboard/opportunities/${row.id}`}>Open</Link></td>
+            <td className="col-actions"><RowActions viewTo={`/dashboard/opportunities/${row.id}`} editTo={can(user, 'opportunities.write') && row.status === 'OPEN' ? `/dashboard/opportunities/${row.id}/edit` : undefined} /></td>
           </tr>
         )}
       />
@@ -243,14 +253,14 @@ export function AccountDetail() {
         accountId={account.id}
         permission="quotations.read"
         empty="No quotations for this account."
-        columns={['Number', 'Revision', 'Status', 'Total', '']}
+        columns={['Number', 'Revision', 'Status', 'Total', 'Actions']}
         render={(row) => (
           <tr key={row.id}>
             <td className="b">{row.quotationNo}</td>
             <td>{row.revision}</td>
             <td>{row.status}</td>
             <td>{formatMoney(row.currencyCode, row.grandTotal)}</td>
-            <td><Link to={`/dashboard/quotations/${row.id}`}>Open</Link></td>
+            <td className="col-actions"><RowActions viewTo={`/dashboard/quotations/${row.id}`} editTo={can(user, 'quotations.write') && row.status === 'DRAFT' ? `/dashboard/quotations/${row.id}/edit` : undefined} /></td>
           </tr>
         )}
       />
@@ -260,14 +270,14 @@ export function AccountDetail() {
         accountId={account.id}
         permission="tasks.read"
         empty="No tasks for this account."
-        columns={['Title', 'Status', 'Due', 'Assignee', '']}
+        columns={['Title', 'Status', 'Due', 'Assignee', 'Actions']}
         render={(row) => (
           <tr key={row.id}>
             <td className="b">{row.title}</td>
             <td>{row.status}</td>
             <td>{row.dueAt ? new Date(row.dueAt).toLocaleString() : '—'}</td>
             <td>{row.assigneeName}</td>
-            <td><Link to={`/dashboard/tasks/${row.id}`}>Open</Link></td>
+            <td className="col-actions"><RowActions viewTo={`/dashboard/tasks/${row.id}`} editTo={can(user, 'tasks.write') && (row.status === 'OPEN' || row.status === 'IN_PROGRESS') ? `/dashboard/tasks/${row.id}/edit` : undefined} /></td>
           </tr>
         )}
       />
@@ -277,14 +287,14 @@ export function AccountDetail() {
         accountId={account.id}
         permission="visits.read"
         empty="No visits for this account."
-        columns={['Type', 'Status', 'Planned', 'Assignee', '']}
+        columns={['Type', 'Status', 'Planned', 'Assignee', 'Actions']}
         render={(row) => (
           <tr key={row.id}>
             <td className="b">{row.visitType}</td>
             <td>{row.status}</td>
             <td>{row.plannedAt ? new Date(row.plannedAt).toLocaleString() : '—'}</td>
             <td>{row.assigneeName}</td>
-            <td><Link to={`/dashboard/visits/${row.id}`}>Open</Link></td>
+            <td className="col-actions"><RowActions viewTo={`/dashboard/visits/${row.id}`} /></td>
           </tr>
         )}
       />
@@ -294,14 +304,14 @@ export function AccountDetail() {
         accountId={account.id}
         permission="complaints.read"
         empty="No complaints for this account."
-        columns={['Number', 'Subject', 'Status', 'Resolution SLA', '']}
+        columns={['Number', 'Subject', 'Status', 'Resolution SLA', 'Actions']}
         render={(row) => (
           <tr key={row.id}>
             <td className="b">{row.complaintNo}</td>
             <td>{row.subject}</td>
             <td>{row.status}</td>
             <td>{row.resolutionState ?? '—'}</td>
-            <td><Link to={`/dashboard/complaints/${row.id}`}>Open</Link></td>
+            <td className="col-actions"><RowActions viewTo={`/dashboard/complaints/${row.id}`} /></td>
           </tr>
         )}
       />
@@ -377,7 +387,7 @@ function RelatedTable<T extends { id: string }>({ title, endpoint, accountId, pe
       {rows && rows.length > 0 ? (
         <div className="tbl-wrap">
           <table>
-            <thead><tr>{columns.map((column) => <th key={column || 'action'}>{column}</th>)}</tr></thead>
+            <thead><tr>{columns.map((column) => <th key={column || 'action'} className={column === 'Actions' ? 'col-actions' : undefined}>{column}</th>)}</tr></thead>
             <tbody>{rows.map((row) => render(row))}</tbody>
           </table>
         </div>

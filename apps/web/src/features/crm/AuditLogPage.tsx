@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../services/api';
+import { DataTable } from '../../components/crm/DataTable';
+import { EmptyState, ErrorState, LoadingState } from '../../components/crm/ListingState';
+import { formatWhen } from '../../lib/formatWhen';
 import { ListPager } from '../pipeline/ListPager';
 
 type AuditRow = {
@@ -39,34 +42,25 @@ export function AuditLogPage() {
       <div className="crm-head">
         <div>
           <h1>Audit logs</h1>
-          <p>Events stored by the API, newest first. Passwords and tokens are not shown.</p>
+          <p>Events stored by the API, newest first. These records are kept and cannot be edited or deleted.</p>
         </div>
       </div>
-      {loading && !rows ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {error ? (
-        <div className="crm-card empty" role="alert">
-          <p>{error}</p>
-          <button className="btn btn-outline" type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button>
-        </div>
-      ) : null}
-      {!loading && !error && rows && rows.length === 0 ? (
-        <div className="crm-card empty"><p>No audit events yet.</p></div>
-      ) : null}
+      {loading && !rows ? <LoadingState /> : null}
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
+      {!loading && !error && rows && rows.length === 0 ? <EmptyState title="No audit events yet" /> : null}
       {!error && rows && rows.length > 0 ? (
-        <div className="tbl-wrap">
-          <table>
-            <thead><tr><th>When</th><th>Action</th><th>Record</th></tr></thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>{new Date(row.created_at).toLocaleString()}</td>
-                  <td className="b">{row.action}</td>
-                  <td>{row.entity_type}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable caption="Audit logs">
+          <thead><tr><th>When</th><th>Action</th><th>Record</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>{formatWhen(row.created_at)}</td>
+                <td className="b">{row.action}</td>
+                <td>{row.entity_type}</td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
       ) : null}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
     </>

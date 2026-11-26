@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
 import { useAuth } from '../../hooks/useAuth';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { SearchSelect } from '../../components/forms/SearchSelect';
 import { AccountChoice, ContactChoice, EMPTY_PROJECT, OwnerChoice, Project, ProjectMatch } from './types';
 
@@ -46,6 +47,7 @@ export function ProjectForm() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
+  const unsaved = useUnsavedChanges();
   const [status, setStatus] = useState('PLANNED');
 
   useEffect(() => {
@@ -132,6 +134,7 @@ export function ProjectForm() {
       body: JSON.stringify(body())
     });
     const saved = res.data as Project;
+    unsaved.clearDirty();
     navigate(`/dashboard/projects/${saved.id}`, { state: { notice: id ? 'Project updated.' : `Project ${saved.projectCode} created.` } });
   };
 
@@ -166,11 +169,11 @@ export function ProjectForm() {
       <p className="crumbs"><Link to="/dashboard/projects">Projects</Link> / {id ? 'Edit' : 'Add'}</p>
       <div className="crm-head"><div><h1>{id ? 'Edit project' : 'Add project'}</h1><p>The project code is assigned when the project is saved. New projects start as planned.</p></div></div>
       {message ? <div className="crm-card" role="alert" style={{ marginBottom: 16 }}>{message}</div> : null}
-      <form className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 16 }} onSubmit={(event) => submit(event)}>
+      <form className="form-stack" onChange={unsaved.markDirty} onSubmit={(event) => submit(event)}>
         <section className="crm-card">
           <h3>Project</h3>
           <div className="crm-grid g2">
-            <Field label="Project name" value={fields.name} error={errors.name} placeholder="e.g. Warehouse Expansion Phase 2" onChange={(value) => set('name', value)} />
+            <Field label="Project name" required value={fields.name} error={errors.name} placeholder="e.g. Warehouse Expansion Phase 2" onChange={(value) => set('name', value)} />
             <Field label="Project type" value={fields.projectType} error={errors.projectType} placeholder="e.g. Commercial, Industrial, Residential" onChange={(value) => set('projectType', value)} />
             <SearchSelect
               label="Account"
@@ -249,7 +252,7 @@ export function ProjectForm() {
         </section>
         <div className="crm-row">
           <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save project'}</button>
-          <Link className="btn btn-outline" to={id ? `/dashboard/projects/${id}` : '/dashboard/projects'}>Cancel</Link>
+          <Link className="btn btn-outline" to={id ? `/dashboard/projects/${id}` : '/dashboard/projects'} onClick={unsaved.guard}>Cancel</Link>
         </div>
       </form>
       {matches ? (
@@ -269,10 +272,11 @@ export function ProjectForm() {
   );
 }
 
-function Field({ label, value, error, onChange, type = 'text', placeholder }: { label: string; value: string; error?: string; onChange: (value: string) => void; type?: string; placeholder?: string }) {
+function Field({ label, value, error, onChange, type = 'text', placeholder, required }: { label: string; value: string; error?: string; onChange: (value: string) => void; type?: string; placeholder?: string; required?: boolean }) {
   return (
-    <label className="crm-field">{label}
-      <input type={type} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} aria-invalid={Boolean(error)} />
+    <label className="crm-field">
+      <span>{label}{required ? <abbr className="req" title="Required">*</abbr> : null}</span>
+      <input type={type} value={value} placeholder={placeholder} required={required} onChange={(event) => onChange(event.target.value)} aria-invalid={Boolean(error)} />
       {error ? <span className="text-danger">{error}</span> : null}
     </label>
   );

@@ -3,6 +3,14 @@ import { Link } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
+import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
+import { DataTable } from '../../components/crm/DataTable';
+import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { SortHeader } from '../../components/crm/SortHeader';
+import { StatusBadge } from '../../components/crm/StatusBadge';
+import { statusLabel } from '../../components/crm/statusTone';
+import { ListPager } from '../pipeline/ListPager';
 import { Account } from './types';
 
 type Page = { items: Account[]; total: number; page: number; pageSize: number };
@@ -18,7 +26,11 @@ export function AccountsPage() {
   const [result, setResult] = useState<Page | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
   const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState<Account | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: '20', sort, direction });
@@ -58,6 +70,23 @@ export function AccountsPage() {
   };
 
   const pages = result ? Math.max(Math.ceil(result.total / result.pageSize), 1) : 1;
+  const deactivate = async () => {
+    if (!pending || busy) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      await apiRequest(`/accounts/${pending.id}/deactivate`, { method: 'PATCH', body: '{}' });
+      setNoticeTone('ok');
+      setNotice(`${pending.displayName} is inactive. The account and its history are still here.`);
+      setPending(null);
+      setAttempt((current) => current + 1);
+    } catch (err: unknown) {
+      setNoticeTone('bad');
+      setNotice(err instanceof Error ? err.message : 'The account could not be deactivated');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
@@ -69,14 +98,15 @@ export function AccountsPage() {
         </div>
         {can(user, 'accounts.write') ? <Link className="btn btn-primary" to="/dashboard/accounts/new">Add account</Link> : null}
       </div>
-      <form className="crm-row" onSubmit={search} style={{ marginBottom: 16 }}>
+      {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
+      <form className="crm-filters" onSubmit={search}>
         <label className="crm-search" style={{ maxWidth: 'none' }}>
-          <input name="q" aria-label="Search accounts" defaultValue={q} />
+          <input name="q" aria-label="Search accounts" placeholder="Search by name, code, or city" defaultValue={q} />
         </label>
         <button className="btn btn-outline" type="submit">Search</button>
         <select aria-label="Lifecycle status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
           <option value="">All statuses</option>
-          {['PROSPECT', 'QUALIFIED', 'CUSTOMER', 'INACTIVE'].map((item) => <option key={item}>{item}</option>)}
+          {['PROSPECT', 'QUALIFIED', 'CUSTOMER', 'INACTIVE'].map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
         </select>
         <select aria-label="Active state" value={active} onChange={(event) => { setPage(1); setActive(event.target.value); }}>
           <option value="">Active and inactive</option>
@@ -84,55 +114,54 @@ export function AccountsPage() {
           <option value="false">Inactive</option>
         </select>
       </form>
-      {loading ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {error ? <div className="crm-card empty" role="alert"><p>{error}</p><button className="btn btn-outline" type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div> : null}
-      {!loading && !error && result && result.items.length === 0 ? <div className="crm-card empty"><p className="b">No accounts yet</p><p>Accounts you create will be listed here.</p></div> : null}
-      {!loading && !error && result && result.items.length > 0 ? (
-        <div className="tbl-wrap">
-          <table>
+      {loading && !result ? <LoadingState /> : null}
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
+      {!loading && !error && result && result.items.length === 0 ? <EmptyState title="No accounts yet"><p>Accounts you create will be listed here.</p></EmptyState> : null}
+      {!error && result && result.items.length > 0 ? (
+        <DataTable caption="Accounts">
             <thead>
               <tr>
-                <Sort label="Account code" column="accountCode" sort={sort} direction={direction} onSort={toggleSort} />
-                <Sort label="Account name" column="displayName" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Account code" column="accountCode" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Account name" column="displayName" sort={sort} direction={direction} onSort={toggleSort} />
                 <th>Account type</th>
                 <th>Industry</th>
                 <th>Phone</th>
-                <Sort label="City" column="city" sort={sort} direction={direction} onSort={toggleSort} />
-                <Sort label="Lifecycle" column="lifecycleStatus" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="City" column="city" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Lifecycle" column="lifecycleStatus" sort={sort} direction={direction} onSort={toggleSort} />
                 <th>Owner</th>
-                <th>Actions</th>
+                <th className="col-actions">Actions</th>
               </tr>
             </thead>
             <tbody>
               {result.items.map((account) => (
                 <tr key={account.id}>
                   <td className="b">{account.accountCode}</td>
-                  <td>{account.displayName}</td>
+                  <td><span className="clip" title={account.displayName}>{account.displayName}</span></td>
                   <td>{account.accountType || '—'}</td>
                   <td>{account.industry || '—'}</td>
                   <td>{account.primaryPhone || '—'}</td>
                   <td>{account.city || '—'}</td>
-                  <td>{account.lifecycleStatus}</td>
+                  <td><StatusBadge value={account.lifecycleStatus} /></td>
                   <td>{account.ownerName}</td>
-                  <td><Link to={`/dashboard/accounts/${account.id}`}>Open</Link></td>
+                  <td className="col-actions">
+                    <RowActions
+                      viewTo={`/dashboard/accounts/${account.id}`}
+                      editTo={can(user, 'accounts.write') && account.isActive ? `/dashboard/accounts/${account.id}/edit` : undefined}
+                      onDeactivate={can(user, 'accounts.deactivate') && account.isActive ? () => setPending(account) : undefined}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </DataTable>
       ) : null}
-      {result && result.total > result.pageSize ? (
-        <div className="crm-row" style={{ marginTop: 12 }}>
-          <button className="btn btn-outline btn-sm" type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
-          <span className="small">Page {page} of {pages}</span>
-          <button className="btn btn-outline btn-sm" type="button" disabled={page >= pages} onClick={() => setPage((current) => current + 1)}>Next</button>
-        </div>
+      {result ? <ListPager page={page} totalPages={pages} total={result.total} loading={loading} onPage={setPage} /> : null}
+      {pending ? (
+        <ConfirmDialog title={`Deactivate ${pending.displayName}?`} confirmLabel="Deactivate account" busy={busy} onConfirm={deactivate} onCancel={() => { if (!busy) setPending(null); }}>
+          <p>This keeps {pending.accountCode} and its history. Contacts, projects, enquiries, and other linked records stay where they are.</p>
+          <p>The account cannot be edited after it is inactive. Nothing is permanently deleted.</p>
+        </ConfirmDialog>
       ) : null}
     </>
   );
-}
-
-function Sort({ label, column, sort, direction, onSort }: { label: string; column: string; sort: string; direction: string; onSort: (column: string) => void }) {
-  const mark = sort === column ? (direction === 'asc' ? ' ↑' : ' ↓') : '';
-  return <th><button type="button" onClick={() => onSort(column)}>{label}{mark}</button></th>;
 }

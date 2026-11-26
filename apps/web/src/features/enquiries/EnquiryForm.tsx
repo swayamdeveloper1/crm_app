@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
 import { useAuth } from '../../hooks/useAuth';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+import { statusLabel } from '../../components/crm/statusTone';
 import { SearchSelect } from '../../components/forms/SearchSelect';
 import { AccountChoice, ContactChoice, EMPTY_ENQUIRY, Enquiry, EnquiryMatch, OwnerChoice, ProjectChoice, Reference } from './types';
 
@@ -53,6 +55,7 @@ export function EnquiryForm() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
+  const unsaved = useUnsavedChanges();
 
   const set = (key: keyof Fields, value: string) => {
     setFields((current) => ({ ...current, [key]: value }));
@@ -183,6 +186,7 @@ export function EnquiryForm() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
     setErrors({});
     if (!fields.title.trim()) { setErrors({ title: 'Enter the enquiry title' }); return; }
     if (!fields.accountId) { setErrors({ accountId: 'Choose an account' }); return; }
@@ -200,6 +204,7 @@ export function EnquiryForm() {
     } catch {
       setMatches(null);
     }
+    unsaved.clearDirty();
     await save();
   };
 
@@ -210,37 +215,38 @@ export function EnquiryForm() {
       return;
     }
     setMatches(null);
+    unsaved.clearDirty();
     void save();
   };
 
   if (loading) return <div className="crm-card crm-skel" aria-busy="true" />;
 
   return (
-    <form onSubmit={submit}>
+    <form className="form-stack" onChange={unsaved.markDirty} onSubmit={submit}>
       <p className="crumbs">Customers / Enquiries</p>
       <div className="crm-head">
         <div>
           <h1>{id ? 'Edit enquiry' : 'Add enquiry'}</h1>
           <p>A new enquiry starts as NEW. The number is assigned when it is saved.</p>
         </div>
-        <Link className="btn btn-outline" to={id ? `/dashboard/enquiries/${id}` : '/dashboard/enquiries'}>Back</Link>
+        <Link className="btn btn-outline" to={id ? `/dashboard/enquiries/${id}` : '/dashboard/enquiries'} onClick={unsaved.guard}>Back</Link>
       </div>
       {message ? <p role="alert">{message}</p> : null}
       <section className="crm-card">
         <h3>Requirement</h3>
         <div className="crm-grid g2">
-          <label className="crm-field">Title
+          <label className="crm-field"><span>Title<abbr className="req" title="Required">*</abbr></span>
             <input aria-label="Title" placeholder="Briefly describe the customer's requirement" value={fields.title} onChange={(event) => set('title', event.target.value)} />
           </label>
           {errors.title ? <p className="text-danger">{errors.title}</p> : null}
-          <label className="crm-field">Source
+          <label className="crm-field"><span>Source<abbr className="req" title="Required">*</abbr></span>
             <select aria-label="Source" value={fields.sourceId} onChange={(event) => set('sourceId', event.target.value)}>
               <option value="">Choose a source</option>
               {sources.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </label>
           {errors.sourceId ? <p className="text-danger">{errors.sourceId}</p> : null}
-          <label className="crm-field">Category
+          <label className="crm-field"><span>Category<abbr className="req" title="Required">*</abbr></span>
             <select aria-label="Category" value={fields.categoryId} onChange={(event) => set('categoryId', event.target.value)}>
               <option value="">Choose a category</option>
               {categories.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -249,10 +255,10 @@ export function EnquiryForm() {
           {errors.categoryId ? <p className="text-danger">{errors.categoryId}</p> : null}
           <label className="crm-field">Priority
             <select aria-label="Priority" value={fields.priority} onChange={(event) => set('priority', event.target.value)}>
-              <option>LOW</option><option>MEDIUM</option><option>HIGH</option>
+              {['LOW', 'MEDIUM', 'HIGH'].map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
             </select>
           </label>
-          <label className="crm-field">Requirement
+          <label className="crm-field"><span>Requirement<abbr className="req" title="Required">*</abbr></span>
             <textarea aria-label="Requirement" placeholder="Describe what the customer needs" value={fields.requirement} onChange={(event) => set('requirement', event.target.value)} />
           </label>
           {errors.requirement ? <p className="text-danger">{errors.requirement}</p> : null}
@@ -261,7 +267,7 @@ export function EnquiryForm() {
           </label>
         </div>
       </section>
-      <section className="crm-card" style={{ marginTop: 16 }}>
+      <section className="crm-card">
         <h3>Account</h3>
         <div className="crm-grid g2">
           <SearchSelect
@@ -314,7 +320,7 @@ export function EnquiryForm() {
           />
         </div>
       </section>
-      <section className="crm-card" style={{ marginTop: 16 }}>
+      <section className="crm-card">
         <h3>Follow-up</h3>
         <div className="crm-grid g2">
           <label className="crm-field">Received date
@@ -340,7 +346,7 @@ export function EnquiryForm() {
           ) : <p>Owner: {user?.name}</p>}
         </div>
       </section>
-      <section className="crm-card" style={{ marginTop: 16 }}>
+      <section className="crm-card">
         <h3>Expected value</h3>
         <label className="crm-field">Expected value
           <input aria-label="Expected value" placeholder="e.g. 25000" value={fields.expectedValue} onChange={(event) => set('expectedValue', event.target.value)} />
@@ -348,11 +354,12 @@ export function EnquiryForm() {
         <p className="muted">{currency ? `Stored in ${currency} when the amount is saved or changed.` : 'Set the organization currency before entering an expected value.'}</p>
         {errors.expectedValue ? <p className="text-danger">{errors.expectedValue}</p> : null}
       </section>
-      <div className="crm-row" style={{ marginTop: 16 }}>
-        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving' : 'Save enquiry'}</button>
+      <div className="crm-row">
+        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save enquiry'}</button>
+        <Link className="btn btn-outline" to={id ? `/dashboard/enquiries/${id}` : '/dashboard/enquiries'} onClick={unsaved.guard}>Cancel</Link>
       </div>
       {matches ? (
-        <div className="crm-card" role="dialog" aria-label="Possible duplicate enquiry" style={{ marginTop: 16 }}>
+        <div className="crm-card" role="dialog" aria-label="Possible duplicate enquiry">
           <h3>Possible duplicate enquiry</h3>
           <p>Another open enquiry on this account uses the same title. Give a reason to save it anyway.</p>
           <ul>{matches.map((match) => <li key={match.id}>{match.enquiryNo} · {match.title}</li>)}</ul>

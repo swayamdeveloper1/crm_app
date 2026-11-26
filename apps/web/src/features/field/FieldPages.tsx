@@ -5,6 +5,13 @@ import { collectPages } from '../../services/pages';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
 import { AccountSelect, OptionSelect } from '../../components/forms/LinkedSelects';
+import { DataTable } from '../../components/crm/DataTable';
+import { FilterPanel, SearchBar } from '../../components/crm/FilterPanel';
+import { FormActions, FormSection } from '../../components/crm/FormSection';
+import { EmptyState, ErrorState, LoadingState } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { StatusBadge } from '../../components/crm/StatusBadge';
+import { formatWhen } from '../../lib/formatWhen';
 import { ListPager } from '../pipeline/ListPager';
 
 const TYPES = [
@@ -59,7 +66,7 @@ function typeLabel(code: string) {
 }
 
 function when(value?: string | null) {
-  return value ? new Date(value).toLocaleString() : '—';
+  return formatWhen(value);
 }
 
 export function VisitsPage() {
@@ -89,8 +96,6 @@ export function VisitsPage() {
       .finally(() => setLoading(false));
   };
   useEffect(() => { load(); }, []);
-  const planned = rows.filter((row) => row.status === 'PLANNED' || row.status === 'CHECKED_IN');
-  const completed = rows.filter((row) => row.status === 'COMPLETED');
   return (
     <>
       <div className="crm-head">
@@ -101,35 +106,31 @@ export function VisitsPage() {
         </div>
         {write && <div className="row"><Link className="btn btn-outline" to="/dashboard/visits/plan">Plan visit</Link><Link className="btn btn-primary" to="/dashboard/visits/log">Log visit</Link></div>}
       </div>
-      <form className="row" onSubmit={(event) => { event.preventDefault(); load(q, type, 1); }}>
-        <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search account, notes, or outcome" aria-label="Search visits" />
-        <button className="btn btn-outline" type="submit">Search</button>
-      </form>
+      <SearchBar label="Search visits" value={q} placeholder="Search account, notes, or outcome" onChange={setQ} onSubmit={() => load(q, type, 1)} />
       <div className="chips" style={{ margin: '10px 0' }}>
         <button type="button" className={`chip ${type === '' ? 'on' : ''}`} onClick={() => { setType(''); load(q, '', 1); }}>All visits</button>
         {TYPES.map(([code, label]) => <button key={code} type="button" className={`chip ${type === code ? 'on' : ''}`} onClick={() => { setType(code); load(q, code, 1); }}>{label}</button>)}
       </div>
-      {error && <div role="alert" className="text-danger">{error}</div>}
-      {loading ? <div className="crm-card crm-skel" /> : (
-        <div className="crm-grid g2">
-          <section className="crm-card"><h3>Planned ({planned.length})</h3>{planned.map((row) => <VisitLine key={row.id} row={row} />) }{planned.length === 0 && <p className="empty">Nothing planned.</p>}</section>
-          <section className="crm-card"><h3>Completed ({completed.length})</h3>{completed.map((row) => <VisitLine key={row.id} row={row} />)}{completed.length === 0 && <p className="empty">No completed visits.</p>}</section>
-        </div>
+      {error ? <ErrorState message={error} onRetry={() => load(q, type, page)} /> : null}
+      {loading ? <LoadingState /> : rows.length === 0 ? <EmptyState title="No visits yet"><p>Planned and completed visits will be listed here.</p></EmptyState> : (
+        <DataTable caption="Visits">
+          <thead><tr><th>Type</th><th>Account</th><th>When</th><th>Assignee</th><th>Status</th><th className="col-actions">Actions</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td className="b">{typeLabel(row.visitType)}</td>
+                <td>{row.accountName}{row.projectName ? <div className="muted">{row.projectName}</div> : null}</td>
+                <td>{row.status === 'COMPLETED' ? when(row.checkedOutAt) : when(row.plannedAt)}</td>
+                <td>{row.assigneeName}</td>
+                <td><StatusBadge value={row.status} /></td>
+                <td className="col-actions"><RowActions viewTo={`/dashboard/visits/${row.id}`} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
       )}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={(next) => load(q, type, next)} />
     </>
-  );
-}
-
-function VisitLine({ row }: { row: Visit }) {
-  return (
-    <div className="list-item">
-      <div>
-        <Link to={`/dashboard/visits/${row.id}`}><strong>{typeLabel(row.visitType)}</strong></Link>
-        <div className="muted">{row.accountName}{row.projectName ? ` · ${row.projectName}` : ''} · {row.assigneeName}</div>
-        <div className="muted">{row.status === 'COMPLETED' ? when(row.checkedOutAt) : when(row.plannedAt)} · <span className="badge b-info">{row.status.replace('_', ' ')}</span></div>
-      </div>
-    </div>
   );
 }
 
@@ -158,6 +159,7 @@ export function VisitForm({ mode }: { mode: 'PLAN' | 'LOG' }) {
   const [outcome, setOutcome] = useState('');
   const [nextAction, setNextAction] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     apiRequest('/visits/assignees')
       .then((res) => { setAssignees((res.data as Array<{ id: string; name: string }>) || []); setAssigneeStatus('ready'); })
@@ -217,35 +219,50 @@ export function VisitForm({ mode }: { mode: 'PLAN' | 'LOG' }) {
   }, [accountId]);
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     try {
       const res = await apiRequest('/visits', { method: 'POST', body: JSON.stringify({ mode, accountId, contactId: contactId || null, projectId: projectId || null, enquiryId: enquiryId || null, opportunityId: opportunityId || null, assigneeUserId: assigneeUserId || null, visitType, plannedAt: plannedAt || null, notes, discussionSummary, outcome, nextAction }) });
       navigate(`/dashboard/visits/${(res.data as Visit).id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Visit was not saved');
+    } finally {
+      setSaving(false);
     }
   };
   const labelOf = (row: Named) => row.fullName || row.name || row.displayName || 'Record';
   return (
-    <form className="crm-card" onSubmit={save}>
+    <>
       <p className="crumbs"><Link to="/dashboard/visits">Visits</Link> / {mode === 'PLAN' ? 'Plan visit' : 'Log visit'}</p>
-      <h1>{mode === 'PLAN' ? 'Plan visit' : 'Log visit'}</h1>
-      {error && <div role="alert" className="text-danger">{error}</div>}
+      <div className="crm-head"><div><h1>{mode === 'PLAN' ? 'Plan visit' : 'Log visit'}</h1><p>Fields marked * are required.</p></div></div>
+      {error ? <ErrorState message={error} /> : null}
+      <form className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 16 }} onSubmit={save}>
+      <FormSection title="Customer details">
       <AccountSelect value={accountId} onChange={setAccountId} />
       <OptionSelect label="Contact" placeholder="Select a contact" value={contactId} selectedLabel={contacts.find((row) => row.id === contactId) ? labelOf(contacts.find((row) => row.id === contactId) as Named) : ''} options={contacts.map((row) => ({ id: row.id, label: labelOf(row) }))} status={accountId ? related : 'idle'} disabled={!accountId} disabledText="Select an account first" emptyText="This account has no active contacts." errorText={relatedError || 'Contacts could not be loaded.'} onSelect={setContactId} onClear={() => setContactId('')} />
       <OptionSelect label="Project" placeholder="Select a project" value={projectId} selectedLabel={projects.find((row) => row.id === projectId) ? labelOf(projects.find((row) => row.id === projectId) as Named) : ''} options={projects.map((row) => ({ id: row.id, label: labelOf(row) }))} status={accountId ? related : 'idle'} disabled={!accountId} disabledText="Select an account first" emptyText="This account has no active projects." errorText={relatedError || 'Projects could not be loaded.'} onSelect={setProjectId} onClear={() => setProjectId('')} />
       <OptionSelect label="Related enquiry" placeholder="Select an enquiry" value={enquiryId} selectedLabel={enquiries.find((row) => row.id === enquiryId)?.title ?? ''} options={enquiries.map((row) => ({ id: row.id, label: row.title, hint: row.enquiryNo }))} status={accountId ? related : 'idle'} disabled={!accountId} disabledText="Select an account first" emptyText="This account has no enquiries you can use." errorText={relatedError || 'Enquiries could not be loaded.'} onSelect={setEnquiryId} onClear={() => setEnquiryId('')} />
       <OptionSelect label="Related opportunity" placeholder="Select an opportunity" value={opportunityId} selectedLabel={opportunities.find((row) => row.id === opportunityId)?.title ?? ''} options={opportunities.map((row) => ({ id: row.id, label: row.title, hint: row.opportunityNo }))} status={accountId ? related : 'idle'} disabled={!accountId} disabledText="Select an account first" emptyText="This account has no opportunities you can use." errorText={relatedError || 'Opportunities could not be loaded.'} onSelect={setOpportunityId} onClear={() => setOpportunityId('')} />
       <OptionSelect label="Assigned employee" placeholder="Assign to me" value={assigneeUserId} selectedLabel={assignees.find((row) => row.id === assigneeUserId)?.name ?? ''} options={assignees.map((row) => ({ id: row.id, label: row.name }))} status={assigneeStatus} emptyText="No other active employees are in your assignment scope. The visit is assigned to you." errorText="Employees could not be loaded." onSelect={setAssigneeUserId} onClear={() => setAssigneeUserId('')} />
+      </FormSection>
+      <FormSection title="Visit information">
       <div className="chips" style={{ marginBottom: 10 }}>{TYPES.map(([code, label]) => <button key={code} type="button" className={`chip ${visitType === code ? 'on' : ''}`} onClick={() => setVisitType(code)}>{label}</button>)}</div>
-      {mode === 'PLAN' && <label className="crm-field">Planned date and time<input type="datetime-local" value={plannedAt} onChange={(event) => setPlannedAt(event.target.value)} required /></label>}
+      {mode === 'PLAN' && <label className="crm-field"><span>Planned date and time<abbr className="req" title="Required">*</abbr></span><input type="datetime-local" value={plannedAt} onChange={(event) => setPlannedAt(event.target.value)} required /></label>}
       <label className="crm-field">Discussion summary<textarea value={discussionSummary} placeholder="Summarize what was discussed" onChange={(event) => setDiscussionSummary(event.target.value)} /></label>
       <label className="crm-field">Notes<textarea value={notes} placeholder="Enter key discussion points and observations" onChange={(event) => setNotes(event.target.value)} /></label>
+      </FormSection>
+      <FormSection title="Outcome">
       <label className="crm-field">Outcome<input value={outcome} placeholder="What was the result of the visit?" onChange={(event) => setOutcome(event.target.value)} /></label>
       <label className="crm-field">Next action<input value={nextAction} placeholder="What should happen next?" onChange={(event) => setNextAction(event.target.value)} /></label>
       <p className="muted">Photo attachments are not saved. Secure file storage is not configured.</p>
-      <button className="btn btn-primary" type="submit">{mode === 'PLAN' ? 'Save plan' : 'Save visit'}</button>
-    </form>
+      </FormSection>
+      <FormActions>
+        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : mode === 'PLAN' ? 'Save plan' : 'Save visit'}</button>
+        <Link className="btn btn-outline" to="/dashboard/visits">Cancel</Link>
+      </FormActions>
+      </form>
+    </>
   );
 }
 
@@ -401,10 +418,21 @@ export function ProductInterestPage() {
       </div>
       <div className="tbl-wrap" style={{ marginTop: 12 }}>
         <table>
-          <thead><tr><th>Customer</th><th>Category</th><th>Product</th><th>Interest</th><th>Updated</th><th>Recorded by</th><th>Source</th></tr></thead>
+          <thead><tr><th>Customer</th><th>Category</th><th>Product</th><th>Interest</th><th>Updated</th><th>Recorded by</th><th>Source</th><th className="col-actions">Actions</th></tr></thead>
           <tbody>
             {data.records.map((row) => (
-              <tr key={row.id}><td>{row.accountName}</td><td>{row.categoryLabel}</td><td>{row.subcategoryLabel || '—'}</td><td>{row.interestLevel}</td><td>{when(row.updatedAt)}</td><td>{row.recordedBy}</td><td>{row.visitId ? 'Visit' : row.activityId ? 'Activity' : '—'}</td></tr>
+              <tr key={row.id}>
+                <td>{can(user, 'accounts.read') ? <Link to={`/dashboard/accounts/${row.accountId}`}>{row.accountName}</Link> : row.accountName}</td>
+                <td>{row.categoryLabel}</td>
+                <td>{row.subcategoryLabel || '—'}</td>
+                <td><StatusBadge value={row.interestLevel} /></td>
+                <td>{when(row.updatedAt)}</td>
+                <td>{row.recordedBy}</td>
+                <td>{row.visitId ? 'Visit' : row.activityId ? 'Activity' : '—'}</td>
+                <td className="col-actions">
+                  <RowActions viewTo={can(user, 'accounts.read') ? `/dashboard/accounts/${row.accountId}` : row.visitId ? `/dashboard/visits/${row.visitId}` : undefined} />
+                </td>
+              </tr>
             ))}
           </tbody>
         </table>
@@ -463,29 +491,32 @@ export function CompetitorPage() {
         <div><p className="crumbs">Insights</p><h1>Competitor intelligence</h1><p>{counts.observationCount} observations across {counts.accountCount} accounts and {counts.competitorCount} competitors.</p></div>
         {write && <Link className="btn btn-primary" to="/dashboard/competitors/new">Add observation</Link>}
       </div>
-      <form className="row" onSubmit={(event) => { event.preventDefault(); load(q, 1); }}>
-        <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search competitor, account, or brand" aria-label="Search observations" />
-        <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="From date" />
-        <input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" />
+      <FilterPanel onSubmit={(event) => { event.preventDefault(); load(q, 1); }}>
+        <label className="crm-search" style={{ maxWidth: 'none' }}><input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search competitor, account, or brand" aria-label="Search observations" /></label>
+        <label>From<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="From date" /></label>
+        <label>To<input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" /></label>
         <button className="btn btn-outline" type="submit">Search</button>
-      </form>
-      {error && <div role="alert" className="text-danger">{error}</div>}
-      {loading ? <div className="crm-card crm-skel" /> : (
+      </FilterPanel>
+      {error ? <ErrorState message={error} onRetry={() => load(q, page)} /> : null}
+      {loading ? <LoadingState /> : (
         <div className="tbl-wrap" style={{ marginTop: 12 }}>
           <table>
-            <thead><tr><th>Competitor</th><th>Brand / range</th><th>Pricing vs us</th><th>Lead time</th><th>Strength</th><th>Weakness</th><th>Account</th><th>Date</th><th>Recorded by</th></tr></thead>
+            <thead><tr><th>Competitor</th><th>Brand / range</th><th>Pricing vs us</th><th>Lead time</th><th>Strength</th><th>Weakness</th><th>Account</th><th>Date</th><th>Recorded by</th><th className="col-actions">Actions</th></tr></thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id}>
-                  <td><Link to={`/dashboard/competitors/${row.id}`}>{row.competitorName}</Link></td>
+                  <td>{row.competitorName}</td>
                   <td>{row.brandRange || '—'}</td>
                   <td><span className={`badge ${row.pricingPosition === 'BELOW' ? 'b-bad' : row.pricingPosition === 'ABOVE' ? 'b-ok' : 'b-grey'}`}>{POSITIONS.find((item) => item[0] === row.pricingPosition)?.[1]}{row.pricingNote ? ` · ${row.pricingNote}` : ''}</span></td>
                   <td>{row.leadTime || '—'}</td>
-                  <td>{row.strengths || '—'}</td>
-                  <td>{row.weaknesses || '—'}</td>
+                  <td><span className="clip" title={row.strengths || ''}>{row.strengths || '—'}</span></td>
+                  <td><span className="clip" title={row.weaknesses || ''}>{row.weaknesses || '—'}</span></td>
                   <td>{row.accountName}{row.projectName ? <div className="muted">{row.projectName}</div> : null}</td>
                   <td>{row.observedOn}</td>
                   <td>{row.recordedBy}</td>
+                  <td className="col-actions">
+                    <RowActions viewTo={`/dashboard/competitors/${row.id}`} editTo={write ? `/dashboard/competitors/${row.id}/edit` : undefined} />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -512,6 +543,7 @@ export function CompetitorForm() {
   const [observedOn, setObservedOn] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!id) return;
     apiRequest(`/competitor-observations/${id}`).then((res) => {
@@ -530,18 +562,28 @@ export function CompetitorForm() {
   }, [id]);
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError('');
     try {
       const body = { accountId, competitorName, brandRange, pricingPosition, pricingNote, leadTime, strengths, weaknesses, observedOn, notes };
       const res = await apiRequest(id ? `/competitor-observations/${id}` : '/competitor-observations', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
       navigate(`/dashboard/competitors/${(res.data as Observation).id}`);
     } catch (err) { setError(err instanceof Error ? err.message : 'Observation was not saved'); }
+    finally { setSaving(false); }
   };
   return (
-    <form className="crm-card" onSubmit={save}>
-      <h1>{id ? 'Edit observation' : 'Add competitor observation'}</h1>
-      {error && <div role="alert" className="text-danger">{error}</div>}
+    <>
+      <p className="crumbs"><Link to="/dashboard/competitors">Competitor intelligence</Link> / {id ? 'Edit' : 'Add'}</p>
+      <div className="crm-head"><div><h1>{id ? 'Edit observation' : 'Add competitor observation'}</h1><p>Fields marked * are required. Observations stay on record and are not deleted.</p></div></div>
+      {error ? <ErrorState message={error} /> : null}
+      <form className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 16 }} onSubmit={save}>
+      <FormSection title="Customer details">
       {!id && <AccountSelect value={accountId} onChange={setAccountId} />}
-      <label className="crm-field">Competitor<input value={competitorName} placeholder="Enter the competitor company or brand" onChange={(event) => setCompetitorName(event.target.value)} required /></label>
+      {id ? <p className="muted">The account stays with this observation.</p> : null}
+      </FormSection>
+      <FormSection title="Competitor">
+      <label className="crm-field"><span>Competitor<abbr className="req" title="Required">*</abbr></span><input value={competitorName} placeholder="Enter the competitor company or brand" onChange={(event) => setCompetitorName(event.target.value)} required /></label>
       <label className="crm-field">Brand / product range<input value={brandRange} placeholder="e.g. HDPE pipes, 50kW inverters" onChange={(event) => setBrandRange(event.target.value)} /></label>
       <label className="crm-field">Pricing compared with our product
         <select value={pricingPosition} onChange={(event) => setPricingPosition(event.target.value)}>{POSITIONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select>
@@ -550,10 +592,15 @@ export function CompetitorForm() {
       <label className="crm-field">Delivery lead time<input value={leadTime} placeholder="e.g. 3 weeks" onChange={(event) => setLeadTime(event.target.value)} /></label>
       <label className="crm-field">Strengths<textarea value={strengths} placeholder="Describe the competitor's advantages" onChange={(event) => setStrengths(event.target.value)} /></label>
       <label className="crm-field">Weaknesses<textarea value={weaknesses} placeholder="Describe the competitor's limitations" onChange={(event) => setWeaknesses(event.target.value)} /></label>
-      <label className="crm-field">Observation date<input type="date" value={observedOn} onChange={(event) => setObservedOn(event.target.value)} required /></label>
+      <label className="crm-field"><span>Observation date<abbr className="req" title="Required">*</abbr></span><input type="date" value={observedOn} onChange={(event) => setObservedOn(event.target.value)} required /></label>
       <label className="crm-field">Notes<textarea value={notes} placeholder="Enter key discussion points and observations" onChange={(event) => setNotes(event.target.value)} /></label>
-      <button className="btn btn-primary" type="submit">Save observation</button>
-    </form>
+      </FormSection>
+      <FormActions>
+        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save observation'}</button>
+        <Link className="btn btn-outline" to={id ? `/dashboard/competitors/${id}` : '/dashboard/competitors'}>Cancel</Link>
+      </FormActions>
+      </form>
+    </>
   );
 }
 

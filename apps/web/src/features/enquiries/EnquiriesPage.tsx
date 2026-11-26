@@ -3,6 +3,13 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
+import { DataTable } from '../../components/crm/DataTable';
+import { EmptyState, ErrorState, LoadingState } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { SortHeader } from '../../components/crm/SortHeader';
+import { StatusBadge } from '../../components/crm/StatusBadge';
+import { ListPager } from '../pipeline/ListPager';
+import { statusLabel } from '../../components/crm/statusTone';
 import { ENQUIRY_PRIORITIES, ENQUIRY_STATUSES, Enquiry, OwnerChoice, Reference } from './types';
 
 type Page = { items: Enquiry[]; total: number; page: number; pageSize: number };
@@ -87,14 +94,14 @@ export function EnquiriesPage() {
         </div>
         {can(user, 'enquiries.write') ? <Link className="btn btn-primary" to="/dashboard/enquiries/new">Add enquiry</Link> : null}
       </div>
-      <form className="crm-row" onSubmit={search} style={{ marginBottom: 16 }}>
+      <form className="crm-filters" onSubmit={search}>
         <label className="crm-search" style={{ maxWidth: 'none' }}>
-          <input name="q" aria-label="Search enquiries" defaultValue={q} />
+          <input name="q" aria-label="Search enquiries" placeholder="Search by number or title" defaultValue={q} />
         </label>
         <button className="btn btn-outline" type="submit">Search</button>
         <select aria-label="Status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
           <option value="">All statuses</option>
-          {ENQUIRY_STATUSES.map((item) => <option key={item}>{item}</option>)}
+          {ENQUIRY_STATUSES.map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
         </select>
         <select aria-label="Source" value={sourceId} onChange={(event) => { setPage(1); setSourceId(event.target.value); }}>
           <option value="">All sources</option>
@@ -106,7 +113,7 @@ export function EnquiriesPage() {
         </select>
         <select aria-label="Priority" value={priority} onChange={(event) => { setPage(1); setPriority(event.target.value); }}>
           <option value="">All priorities</option>
-          {ENQUIRY_PRIORITIES.map((item) => <option key={item}>{item}</option>)}
+          {ENQUIRY_PRIORITIES.map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
         </select>
         {owners.length > 1 ? (
           <select aria-label="Owner" value={ownerId} onChange={(event) => { setPage(1); setOwnerId(event.target.value); }}>
@@ -117,49 +124,43 @@ export function EnquiriesPage() {
         <label>Received from<input aria-label="Received from" type="date" value={receivedFrom} onChange={(event) => { setPage(1); setReceivedFrom(event.target.value); }} /></label>
         <label>Received to<input aria-label="Received to" type="date" value={receivedTo} onChange={(event) => { setPage(1); setReceivedTo(event.target.value); }} /></label>
       </form>
-      {loading ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {error ? <div className="crm-card empty" role="alert"><p>{error}</p><button className="btn btn-outline" type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div> : null}
-      {!loading && !error && result && result.items.length === 0 ? <div className="crm-card empty"><p className="b">No enquiries yet</p><p>Enquiries you add will be listed here.</p></div> : null}
-      {!loading && !error && result && result.items.length > 0 ? (
-        <div className="tbl-wrap">
-          <table>
+      {loading && !result ? <LoadingState /> : null}
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
+      {!loading && !error && result && result.items.length === 0 ? <EmptyState title="No enquiries yet"><p>Enquiries you add will be listed here.</p></EmptyState> : null}
+      {!error && result && result.items.length > 0 ? (
+        <DataTable caption="Enquiries">
             <thead>
               <tr>
-                <Sort label="Number" column="enquiryNo" sort={sort} direction={direction} onSort={toggleSort} />
-                <Sort label="Title" column="title" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Number" column="enquiryNo" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Title" column="title" sort={sort} direction={direction} onSort={toggleSort} />
                 <th>Account</th>
-                <Sort label="Status" column="status" sort={sort} direction={direction} onSort={toggleSort} />
-                <Sort label="Priority" column="priority" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Status" column="status" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHeader label="Priority" column="priority" sort={sort} direction={direction} onSort={toggleSort} />
                 <th>Owner</th>
-                <th>Actions</th>
+                <th className="col-actions">Actions</th>
               </tr>
             </thead>
             <tbody>
               {result.items.map((enquiry) => (
                 <tr key={enquiry.id}>
                   <td className="b">{enquiry.enquiryNo}</td>
-                  <td>{enquiry.title}</td>
+                  <td><span className="clip" title={enquiry.title}>{enquiry.title}</span></td>
                   <td>{enquiry.accountName}</td>
-                  <td>{enquiry.status}</td>
-                  <td>{enquiry.priority}</td>
+                  <td><StatusBadge value={enquiry.status} /></td>
+                  <td><StatusBadge value={enquiry.priority} /></td>
                   <td>{enquiry.ownerName}</td>
-                  <td><Link to={`/dashboard/enquiries/${enquiry.id}`}>Open</Link></td>
+                  <td className="col-actions">
+                    <RowActions
+                      viewTo={`/dashboard/enquiries/${enquiry.id}`}
+                      editTo={can(user, 'enquiries.write') ? `/dashboard/enquiries/${enquiry.id}/edit` : undefined}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
-          </table>
-          <div className="crm-row" style={{ marginTop: 12 }}>
-            <button className="btn btn-outline btn-sm" type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
-            <span className="small">Page {page} of {pages}</span>
-            <button className="btn btn-outline btn-sm" type="button" disabled={page >= pages} onClick={() => setPage((current) => current + 1)}>Next</button>
-          </div>
-        </div>
+        </DataTable>
       ) : null}
+      {result ? <ListPager page={page} totalPages={pages} total={result.total} loading={loading} onPage={setPage} /> : null}
     </>
   );
-}
-
-function Sort({ label, column, sort, direction, onSort }: { label: string; column: string; sort: string; direction: 'asc' | 'desc'; onSort: (column: string) => void }) {
-  const mark = sort === column ? (direction === 'asc' ? ' ascending' : ' descending') : '';
-  return <th><button type="button" onClick={() => onSort(column)}>{label}{mark}</button></th>;
 }

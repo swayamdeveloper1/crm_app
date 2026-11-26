@@ -3,9 +3,15 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
 import { ListPager } from '../pipeline/ListPager';
+import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
+import { DataTable } from '../../components/crm/DataTable';
+import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { StatusBadge } from '../../components/crm/StatusBadge';
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
 import { InputField } from '../../components/forms/InputField';
+import { useAuth } from '../../hooks/useAuth';
+import { can } from '../../utils/permissions';
 
 type RoleOption = { code: string; name: string; isActive: boolean };
 
@@ -22,6 +28,9 @@ type UserRow = {
 type TeamRow = { id: string; name: string };
 
 export function UserAdmin() {
+  const { user: actor } = useAuth();
+  const write = can(actor, 'users.write');
+  const canRetire = can(actor, 'users.activate');
   const [users, setUsers] = useState<UserRow[]>([]);
   const [error, setError] = useState('');
   const [showInactive, setShowInactive] = useState(false);
@@ -30,11 +39,19 @@ export function UserAdmin() {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState({ totalPages: 0, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState<UserRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
+  const [q, setQ] = useState('');
+  const [draft, setDraft] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     setLoading(true);
     const params = new URLSearchParams({ page: String(page), pageSize: '25' });
     if (roleFilter) params.set('role', roleFilter);
+    if (q.trim()) params.set('q', q.trim());
     if (!showInactive) params.set('isActive', 'true');
     apiRequest(`/users?${params.toString()}`)
       .then((res) => {
@@ -47,20 +64,46 @@ export function UserAdmin() {
     apiRequest('/roles')
       .then((res) => setRoleOptions(res.data as RoleOption[]))
       .catch(() => setRoleOptions([]));
-  }, [page, roleFilter, showInactive]);
+  }, [page, roleFilter, showInactive, attempt, q]);
+
+  const deactivate = async () => {
+    if (!pending || busy) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      await apiRequest(`/users/${pending.id}/deactivate`, { method: 'POST', body: '{}' });
+      setNoticeTone('ok');
+      setNotice(`${pending.name} is inactive. The user record and audit history stay in place.`);
+      setPending(null);
+      setAttempt((current) => current + 1);
+    } catch (err: unknown) {
+      setNoticeTone('bad');
+      setNotice(err instanceof Error ? err.message : 'The user could not be deactivated');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const visible = users;
 
   return (
-    <section className="crm-card">
+    <>
+      <p className="crumbs">Administration</p>
       <div className="crm-head">
         <div>
           <h1>Users</h1>
-          <p>Assign a built-in or custom role. Built-in roles stay available.</p>
+          <p>Assign a built-in or custom role. Users are deactivated, not deleted.</p>
         </div>
-        <Link className="btn btn-primary" to="/dashboard/users/new">New user</Link>
+        {write ? <Link className="btn btn-primary" to="/dashboard/users/new">New user</Link> : null}
       </div>
-      {error && <div role="alert" className="mb-4 text-sm text-danger">{error}</div>}
+      {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
+      {error ? <ErrorState message={error} /> : null}
+      <form className="crm-filters" onSubmit={(event) => { event.preventDefault(); setPage(1); setQ(draft); setAttempt((current) => current + 1); }}>
+        <label className="crm-search" style={{ maxWidth: 'none' }}>
+          <input aria-label="Search users" value={draft} placeholder="Search by name or email" onChange={(event) => setDraft(event.target.value)} />
+        </label>
+        <button className="btn btn-outline" type="submit">Search</button>
+      </form>
       <div className="crm-row">
         <label className="crm-field" style={{ maxWidth: 220 }}>
           <span>Directory</span>
@@ -77,14 +120,17 @@ export function UserAdmin() {
           </select>
         </label>
       </div>
-      <div className="tbl-wrap">
-        <table>
+      {loading && users.length === 0 ? <LoadingState /> : null}
+      {!loading && visible.length === 0 ? <EmptyState title="No users match this view" /> : null}
+      {visible.length > 0 ? (
+      <DataTable caption="Users">
           <thead>
             <tr>
               <th>Name</th>
               <th>Email</th>
               <th>Roles</th>
               <th>Status</th>
+              <th className="col-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -93,22 +139,36 @@ export function UserAdmin() {
                 <td><Link to={`/dashboard/users/${user.id}`}>{user.name}</Link></td>
                 <td>{user.email}</td>
                 <td>{user.roles.map((role) => <span key={role} className="badge b-info role-badge">{role.replaceAll('_', ' ')}</span>)}</td>
-                <td><span className={`badge ${user.is_active ? 'b-ok' : 'b-warn'}`}>{user.is_active ? 'Active' : 'Inactive'}</span></td>
+                <td><StatusBadge value={user.is_active ? 'ACTIVE' : 'INACTIVE'} /></td>
+                <td className="col-actions">
+                  <RowActions
+                    viewTo={`/dashboard/users/${user.id}`}
+                    editTo={write ? `/dashboard/users/${user.id}` : undefined}
+                    onDeactivate={canRetire && user.is_active && user.id !== actor?.id ? () => setPending(user) : undefined}
+                    deactivateTitle="Deactivate"
+                  />
+                </td>
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
-      {loading && users.length === 0 ? <div className="crm-skel" aria-busy="true" /> : null}
-      {visible.length === 0 && !loading && <p className="empty">No users match this view.</p>}
+      </DataTable>
+      ) : null}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
-    </section>
+      {pending ? (
+        <ConfirmDialog title={`Deactivate ${pending.name}?`} confirmLabel="Deactivate user" busy={busy} onConfirm={deactivate} onCancel={() => { if (!busy) setPending(null); }}>
+          <p>{pending.email} cannot sign in while inactive. Roles, team membership, and audit history stay on the record.</p>
+          <p>Nothing is permanently deleted. An administrator can activate the user again from the user form.</p>
+        </ConfirmDialog>
+      ) : null}
+    </>
   );
 }
 
 export function UserForm() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user: actor } = useAuth();
+  const canRetire = can(actor, 'users.activate');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -121,6 +181,8 @@ export function UserForm() {
   const [active, setActive] = useState(true);
   const [resetToken, setResetToken] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [confirmStatus, setConfirmStatus] = useState(false);
 
   useEffect(() => {
     apiRequest('/roles').then((res) => setRoleOptions(res.data as RoleOption[])).catch(() => setRoleOptions([]));
@@ -144,6 +206,8 @@ export function UserForm() {
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     const body = {
       name,
@@ -159,17 +223,23 @@ export function UserForm() {
       navigate('/dashboard/users');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const deactivate = async () => {
-    if (!id) return;
+  const changeStatus = async () => {
+    if (!id || saving) return;
+    setSaving(true);
     setError('');
     try {
       await apiRequest(`/users/${id}/${active ? 'deactivate' : 'activate'}`, { method: 'POST', body: '{}' });
       setActive((current) => !current);
+      setConfirmStatus(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Status change failed');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -186,9 +256,11 @@ export function UserForm() {
   };
 
   return (
-    <Card title={id ? 'Edit user' : 'New user'} subtitle="Choose one or more active roles">
-      {error && <div role="alert" className="mb-4 text-sm text-danger">{error}</div>}
-      <form onSubmit={save} className="space-y-4 max-w-xl">
+    <>
+      <p className="crumbs"><Link to="/dashboard/users">Users</Link> / {id ? 'Edit' : 'New'}</p>
+      <div className="crm-head"><div><h1>{id ? 'Edit user' : 'New user'}</h1><p>Choose one or more active roles. Fields marked * are required. Users are deactivated, not deleted.</p></div></div>
+      {error ? <ErrorState message={error} /> : null}
+      <form className="crm-card" onSubmit={save}>
         <InputField label="Full name" value={name} placeholder="Enter the employee's full name" onChange={(event) => setName(event.target.value)} required />
         <InputField label="Email address" type="email" value={email} placeholder="e.g. name@company.com" onChange={(event) => setEmail(event.target.value)} required autoComplete="off" />
         {!id && <InputField label="Temporary password" type="password" value={password} placeholder="Set a temporary password" onChange={(event) => setPassword(event.target.value)} required autoComplete="new-password" />}
@@ -213,13 +285,25 @@ export function UserForm() {
             {managers.filter((manager) => manager.id !== id).map((manager) => <option key={manager.id} value={manager.id}>{manager.name}</option>)}
           </select>
         </label>
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit">Save user</Button>
-          {id && <Button type="button" variant="secondary" onClick={deactivate}>{active ? 'Deactivate' : 'Activate'}</Button>}
+        <div className="crm-row">
+          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save user'}</Button>
+          <Link className="btn btn-outline" to="/dashboard/users">Cancel</Link>
+          {id && canRetire && id !== actor?.id ? <Button type="button" variant="secondary" disabled={saving} onClick={() => setConfirmStatus(true)}>{active ? 'Deactivate' : 'Activate'}</Button> : null}
           {id && <Button type="button" variant="outline" onClick={reset}>Start password reset</Button>}
         </div>
       </form>
       {resetToken && <p className="mt-4 text-sm break-all" role="status">One-time reset token: {resetToken}</p>}
-    </Card>
+      {confirmStatus ? (
+        <ConfirmDialog
+          title={active ? `Deactivate ${name || 'this user'}?` : `Activate ${name || 'this user'}?`}
+          confirmLabel={active ? 'Deactivate user' : 'Activate user'}
+          busy={saving}
+          onConfirm={changeStatus}
+          onCancel={() => { if (!saving) setConfirmStatus(false); }}
+        >
+          <p>{active ? 'The user cannot sign in while inactive. The record, roles, and audit history stay in place.' : 'The user will be able to sign in again. Existing roles are unchanged.'}</p>
+        </ConfirmDialog>
+      ) : null}
+    </>
   );
 }

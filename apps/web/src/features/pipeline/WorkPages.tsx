@@ -3,8 +3,14 @@ import { Link } from 'react-router-dom';
 import { recordPath } from '../crm/NotificationCenter';
 import { apiRequest } from '../../services/api';
 import { OptionSelect } from '../../components/forms/LinkedSelects';
+import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
+import { DataTable } from '../../components/crm/DataTable';
+import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { StatusBadge } from '../../components/crm/StatusBadge';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
+import { formatWhen } from '../../lib/formatWhen';
 import { ActivityHistory } from './ActivityHistory';
 import { ListPager } from './ListPager';
 import { optionIdAfterOptionsLoad } from './productFormOptions';
@@ -12,8 +18,8 @@ import { CURRENCY_CONFIG, formatMoney } from '../../lib/money';
 
 type Row = Record<string, string | number | boolean | null>;
 
-function Shell({ title, crumb, children }: { title: string; crumb: string; children: ReactNode }) {
-  return <><p className="crumbs">{crumb}</p><div className="crm-head"><h1>{title}</h1></div>{children}</>;
+function Shell({ title, crumb, description, children }: { title: string; crumb: string; description?: string; children: ReactNode }) {
+  return <><p className="crumbs">{crumb}</p><div className="crm-head"><div><h1>{title}</h1>{description ? <p>{description}</p> : null}</div></div>{children}</>;
 }
 
 export function ActivitiesPage() {
@@ -43,19 +49,34 @@ export function ActivitiesPage() {
     return () => { cancelled = true; };
   }, [from, to, page]);
   return (
-    <Shell title="Activities" crumb="Sales">
-      <p className="muted">Open an account, enquiry, opportunity, or complaint to add an activity to that record. A completed visit stays the same visit record.</p>
-      <div className="crm-grid g2" style={{ marginBottom: 16 }}>
-        <label className="crm-field">From<input type="date" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} /></label>
-        <label className="crm-field">To<input type="date" value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} /></label>
+    <Shell title="Activities" crumb="Sales" description="Activity history for the records you are allowed to see. A completed visit stays the same visit record.">
+      <div className="crm-filters">
+        <label>From<input type="date" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} /></label>
+        <label>To<input type="date" value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} /></label>
       </div>
-      {error ? <div className="crm-card empty" role="alert"><p>{error}</p></div> : null}
-      {loading && !rows ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {rows && rows.length === 0 ? <div className="crm-card empty"><p className="b">Nothing here yet</p><p>Records you are allowed to see will be listed here.</p></div> : null}
+      {error ? <ErrorState message={error} /> : null}
+      {loading && !rows ? <LoadingState /> : null}
+      {rows && rows.length === 0 ? <EmptyState title="No activities yet"><p>Activities appear when someone records one on an account, enquiry, opportunity, or complaint.</p></EmptyState> : null}
       {rows && rows.length > 0 ? (
-        <div className="tbl-wrap"><table><thead><tr><th>When</th><th>Type</th><th>Subject</th><th>Owner</th></tr></thead><tbody>
-          {rows.map((row) => <tr key={String(row.id)}><td>{String(row.occurredAt ?? '')}</td><td>{String(row.typeLabel ?? '')}{row.recordKind === 'visit' ? ' · same visit record' : ''}</td><td>{String(row.subject ?? '')}</td><td>{String(row.ownerName ?? '')}</td></tr>)}
-        </tbody></table></div>
+        <DataTable caption="Activities">
+          <thead><tr><th>When</th><th>Type</th><th>Subject</th><th>Owner</th><th className="col-actions">Actions</th></tr></thead>
+          <tbody>
+            {rows.map((row) => {
+              const id = String(row.id);
+              const viewTo = row.recordKind === 'visit' ? `/dashboard/visits/${id}` : row.accountId ? `/dashboard/accounts/${String(row.accountId)}` : undefined;
+              const subject = String(row.subject ?? '');
+              return (
+                <tr key={id}>
+                  <td>{formatWhen(row.occurredAt ? String(row.occurredAt) : null)}</td>
+                  <td><StatusBadge value={String(row.typeLabel ?? 'ACTIVITY')} /></td>
+                  <td><span className="clip" title={subject}>{subject || '—'}</span></td>
+                  <td>{String(row.ownerName ?? '—')}</td>
+                  <td className="col-actions"><RowActions viewTo={viewTo} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </DataTable>
       ) : null}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
     </Shell>
@@ -81,6 +102,10 @@ export function ProductsPage() {
   const [categories, setCategories] = useState<Array<{ id: string; label: string }>>([]);
   const [currency, setCurrency] = useState<string | null>(CURRENCY_CONFIG.code);
   const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState<ProductRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
   useEffect(() => {
     apiRequest('/masters/reference')
       .then((res) => setCategories(((res.data as { product_categories?: Array<{ id: string; label: string }> }).product_categories) ?? []))
@@ -106,11 +131,41 @@ export function ProductsPage() {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [page, q, categoryId, active, attempt]);
+  const deactivate = async () => {
+    if (!pending || busy) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      await apiRequest(`/products/${pending.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          code: pending.code,
+          name: pending.name,
+          categoryId: pending.categoryId,
+          unitId: pending.unitId,
+          taxCategoryId: pending.taxCategoryId,
+          defaultPrice: pending.defaultPrice,
+          description: pending.description ?? '',
+          isActive: false
+        })
+      });
+      setNoticeTone('ok');
+      setNotice(`${pending.name} is inactive. Existing quotations keep this product.`);
+      setPending(null);
+      setAttempt((current) => current + 1);
+    } catch (err: unknown) {
+      setNoticeTone('bad');
+      setNotice(err instanceof Error ? err.message : 'The product could not be deactivated');
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <Shell title="Product Catalogue" crumb="Insights">
+    <Shell title="Product Catalogue" crumb="Insights" description="Prices and units used on quotations. Deactivating a product keeps it on existing quotations.">
+      {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
       {can(user, 'products.write') ? <ProductForm onSaved={() => { setPage(1); setAttempt((current) => current + 1); }} /> : null}
       {editing && can(user, 'products.write') ? <ProductForm key={editing.id} product={editing} onSaved={() => { setEditing(null); setAttempt((current) => current + 1); }} onCancel={() => setEditing(null)} /> : null}
-      <form className="row" onSubmit={(event) => { event.preventDefault(); setPage(1); setAttempt((current) => current + 1); }}>
+      <form className="crm-filters" onSubmit={(event) => { event.preventDefault(); setPage(1); setAttempt((current) => current + 1); }}>
         <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search code or name" aria-label="Search products" />
         <select aria-label="Product category" value={categoryId} onChange={(event) => { setCategoryId(event.target.value); setPage(1); }}>
           <option value="">All categories</option>
@@ -122,21 +177,38 @@ export function ProductsPage() {
         </select>
         <button className="btn btn-outline" type="submit">Search</button>
       </form>
-      {error ? <div className="crm-card empty" role="alert"><p>The product list could not be loaded. {error}</p></div> : null}
-      {loading && !rows ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {rows && rows.length === 0 ? <div className="crm-card empty"><p className="b">Nothing here yet</p><p>Records you are allowed to see will be listed here.</p></div> : null}
+      {error ? <ErrorState message={`The product list could not be loaded. ${error}`} onRetry={() => setAttempt((current) => current + 1)} /> : null}
+      {loading && !rows ? <LoadingState /> : null}
+      {rows && rows.length === 0 ? <EmptyState title="No products yet"><p>Products you add will be listed here.</p></EmptyState> : null}
       {rows && rows.length > 0 ? (
-        <div className="tbl-wrap"><table><thead><tr><th>Code</th><th>Name</th><th>Price</th><th>Unit</th><th>Status</th>{can(user, 'products.write') ? <th></th> : null}</tr></thead><tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td>{row.code}</td><td>{row.name}</td><td>{formatMoney(currency, row.defaultPrice)}</td><td>{row.unitLabel}</td>
-              <td>{row.isActive ? 'Active' : 'Inactive'}</td>
-              {can(user, 'products.write') ? <td><button className="btn btn-outline btn-sm" type="button" onClick={() => setEditing(row)}>Edit</button></td> : null}
-            </tr>
-          ))}
-        </tbody></table></div>
+        <DataTable caption="Product catalogue">
+          <thead><tr><th>Code</th><th>Name</th><th className="num">Price</th><th>Unit</th><th>Status</th><th className="col-actions">Actions</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td className="b">{row.code}</td>
+                <td><span className="clip" title={row.name}>{row.name}</span></td>
+                <td className="num">{formatMoney(currency, row.defaultPrice)}</td>
+                <td>{row.unitLabel}</td>
+                <td><StatusBadge value={row.isActive ? 'ACTIVE' : 'INACTIVE'} /></td>
+                <td className="col-actions">
+                  <RowActions
+                    onEdit={can(user, 'products.write') ? () => setEditing(row) : undefined}
+                    onDeactivate={can(user, 'products.write') && row.isActive ? () => setPending(row) : undefined}
+                    deactivateTitle="Deactivate"
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
       ) : null}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
+      {pending ? (
+        <ConfirmDialog title={`Deactivate ${pending.name}?`} confirmLabel="Deactivate product" busy={busy} onConfirm={deactivate} onCancel={() => { if (!busy) setPending(null); }}>
+          <p>{pending.code} stays in the catalogue and on existing quotations. It cannot be chosen for a new quotation. Nothing is permanently deleted.</p>
+        </ConfirmDialog>
+      ) : null}
     </Shell>
   );
 }
@@ -149,6 +221,8 @@ function ProductForm({ onSaved, product, onCancel }: { onSaved: () => void; prod
   const [unitId, setUnitId] = useState(product?.unitId ?? '');
   const [taxCategoryId, setTaxCategoryId] = useState(product?.taxCategoryId ?? '');
   const [active, setActive] = useState(product?.isActive !== false);
+  const [pendingOff, setPendingOff] = useState<Record<string, unknown> | null>(null);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     apiRequest('/masters/reference')
       .then((res) => { setLists(res.data as Record<string, Array<{ id: string; label: string }>>); setListsStatus('ready'); })
@@ -159,28 +233,39 @@ function ProductForm({ onSaved, product, onCancel }: { onSaved: () => void; prod
     setUnitId((current) => optionIdAfterOptionsLoad(editing, current, lists.units?.[0]?.id));
     setTaxCategoryId((current) => optionIdAfterOptionsLoad(editing, current, lists.tax_categories?.[0]?.id));
   }, [lists, product]);
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
+  const persist = async (body: Record<string, unknown>, reset?: HTMLFormElement) => {
+    if (saving) return;
+    setSaving(true);
     try {
-      const body = {
-        code: String(form.get('code') ?? ''), name: String(form.get('name') ?? ''), categoryId,
-        unitId, taxCategoryId,
-        defaultPrice: String(form.get('defaultPrice') ?? ''), description: String(form.get('description') ?? ''), isActive: active
-      };
-      if (product && !active && product.isActive && !window.confirm('Deactivate this product? It stays in the catalogue and on existing quotations, and cannot be chosen for a new quotation.')) return;
       await apiRequest(product ? `/products/${product.id}` : '/products', {
         method: product ? 'PATCH' : 'POST',
         body: JSON.stringify(body)
       });
       setNotice(product ? 'Product updated.' : 'Product saved.');
-      if (!product) event.currentTarget.reset();
+      setPendingOff(null);
+      if (!product) reset?.reset();
       onSaved();
     } catch (err: unknown) {
       const fieldErrors = typeof err === 'object' && err !== null && 'errors' in err ? (err as { errors?: Record<string, string> }).errors : undefined;
       const detail = fieldErrors ? Object.values(fieldErrors).filter(Boolean).join(' ') : '';
       setNotice(detail || (err instanceof Error ? err.message : 'The product could not be saved'));
+    } finally {
+      setSaving(false);
     }
+  };
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const body = {
+      code: String(form.get('code') ?? ''), name: String(form.get('name') ?? ''), categoryId,
+      unitId, taxCategoryId,
+      defaultPrice: String(form.get('defaultPrice') ?? ''), description: String(form.get('description') ?? ''), isActive: active
+    };
+    if (product && !active && product.isActive) {
+      setPendingOff(body);
+      return;
+    }
+    await persist(body, event.currentTarget);
   };
   return (
     <form className="crm-card" onSubmit={submit} style={{ marginBottom: 16 }}>
@@ -197,10 +282,15 @@ function ProductForm({ onSaved, product, onCancel }: { onSaved: () => void; prod
         {product ? <label className="crm-field">Status<select value={active ? 'true' : 'false'} onChange={(event) => setActive(event.target.value === 'true')}><option value="true">Active</option><option value="false">Inactive</option></select></label> : null}
       </div>
       <div className="crm-row">
-        <button className="btn btn-primary" type="submit">{product ? (active ? 'Save product' : 'Save and deactivate') : 'Save product'}</button>
+        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : product ? (active ? 'Save product' : 'Save and deactivate') : 'Save product'}</button>
         {onCancel ? <button className="btn btn-outline" type="button" onClick={onCancel}>Cancel</button> : null}
       </div>
       {notice ? <p role="status">{notice}</p> : null}
+      {pendingOff ? (
+        <ConfirmDialog title={`Deactivate ${product?.code}?`} confirmLabel="Deactivate product" busy={saving} onConfirm={() => persist(pendingOff)} onCancel={() => { if (!saving) setPendingOff(null); }}>
+          <p>{product?.name} stays in the catalogue and on existing quotations. It cannot be chosen for a new quotation.</p>
+        </ConfirmDialog>
+      ) : null}
     </form>
   );
 }

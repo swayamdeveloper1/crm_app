@@ -9,6 +9,14 @@ import { ActivityHistory, FollowUpList } from './ActivityHistory';
 import { ListPager } from './ListPager';
 import { DocumentsPanel } from '../documents/DocumentsPanel';
 import { AccountSelect, OptionSelect } from '../../components/forms/LinkedSelects';
+import { DataTable } from '../../components/crm/DataTable';
+import { FilterPanel } from '../../components/crm/FilterPanel';
+import { FormActions, FormSection } from '../../components/crm/FormSection';
+import { EmptyState, ErrorState, LoadingState } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { StatusBadge } from '../../components/crm/StatusBadge';
+import { statusLabel } from '../../components/crm/statusTone';
+import { formatWhen } from '../../lib/formatWhen';
 
 type Named = { id: string; name?: string; fullName?: string; label?: string; code?: string; projectCode?: string; is_active?: boolean };
 type Opportunity = {
@@ -133,6 +141,7 @@ function RelatedPickers({ accountId, contactId, projectId, onContact, onProject 
 }
 
 export function OpportunitiesPage() {
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const [rows, setRows] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState('');
@@ -144,6 +153,8 @@ export function OpportunitiesPage() {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState({ totalPages: 0, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<'table' | 'board'>('table');
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: '25' });
     if (query.trim()) params.set('q', query.trim());
@@ -164,35 +175,61 @@ export function OpportunitiesPage() {
       .catch((err: unknown) => { if (!cancelled) setError(messageOf(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [query, status, stage, closeFrom, closeTo, page]);
+  }, [query, status, stage, closeFrom, closeTo, page, attempt]);
   const stages = ['QUALIFICATION', 'NEEDS_ANALYSIS', 'PROPOSAL', 'NEGOTIATION', 'WON', 'LOST'];
   return (
     <>
       <p className="crumbs">Sales</p>
-      <div className="crm-head"><div><h1>Opportunities</h1><p>Pipeline stages use the records you are allowed to see.</p></div><Link className="btn btn-primary" to="/dashboard/opportunities/new">Add opportunity</Link></div>
-      <div className="crm-grid g2" style={{ marginBottom: 16 }}>
-        <label className="crm-field">Search<input value={query} placeholder="Search by number or title" onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
-        <label className="crm-field">Status
-          <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+      <div className="crm-head"><div><h1>Opportunities</h1><p>Open opportunities can be edited. Won and lost opportunities stay on record.</p></div>{can(user, 'opportunities.write') ? <Link className="btn btn-primary" to="/dashboard/opportunities/new">Add opportunity</Link> : null}</div>
+      <FilterPanel>
+        <label className="crm-search" style={{ maxWidth: 'none' }}><input aria-label="Search opportunities" value={query} placeholder="Search by number or title" onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
+        <label>Status
+          <select aria-label="Status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
             <option value="">All statuses</option>
             <option value="OPEN">Open</option>
             <option value="WON">Won</option>
             <option value="LOST">Lost</option>
           </select>
         </label>
-        <label className="crm-field">Stage
-          <select value={stage} onChange={(event) => { setStage(event.target.value); setPage(1); }}>
+        <label>Stage
+          <select aria-label="Stage" value={stage} onChange={(event) => { setStage(event.target.value); setPage(1); }}>
             <option value="">All stages</option>
             {stages.map((item) => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}
           </select>
         </label>
-        <label className="crm-field">Expected close from<input type="date" value={closeFrom} onChange={(event) => { setCloseFrom(event.target.value); setPage(1); }} /></label>
-        <label className="crm-field">Expected close to<input type="date" value={closeTo} onChange={(event) => { setCloseTo(event.target.value); setPage(1); }} /></label>
+        <label>Expected close from<input type="date" value={closeFrom} onChange={(event) => { setCloseFrom(event.target.value); setPage(1); }} /></label>
+        <label>Expected close to<input type="date" value={closeTo} onChange={(event) => { setCloseTo(event.target.value); setPage(1); }} /></label>
+      </FilterPanel>
+      <div className="tabs" style={{ marginBottom: 12 }}>
+        <button type="button" className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>Table</button>
+        <button type="button" className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>Board</button>
       </div>
-      {error ? <div className="crm-card empty" role="alert"><p>{error}</p></div> : null}
-      {loading && !rows ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {rows && rows.length === 0 ? <div className="crm-card empty"><p className="b">Nothing here yet</p><p>Records you are allowed to see will be listed here.</p></div> : null}
-      {rows && rows.length > 0 ? (
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
+      {loading && !rows ? <LoadingState /> : null}
+      {rows && rows.length === 0 ? <EmptyState title="No opportunities yet"><p>Opportunities you add will be listed here.</p></EmptyState> : null}
+      {rows && rows.length > 0 && view === 'table' ? (
+        <DataTable caption="Opportunities">
+          <thead><tr><th>Number</th><th>Title</th><th>Account</th><th>Stage</th><th>Status</th><th className="num">Value</th><th>Owner</th><th>Expected close</th><th className="col-actions">Actions</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td className="b">{row.opportunityNo}</td>
+                <td><span className="clip" title={row.title}>{row.title}</span></td>
+                <td>{row.accountName}</td>
+                <td>{row.stageLabel}</td>
+                <td><StatusBadge value={row.status} /></td>
+                <td className="num">{row.expectedValue ? formatMoney(row.currencyCode, row.expectedValue) : '—'}</td>
+                <td>{row.ownerName}</td>
+                <td>{row.expectedCloseDate ? row.expectedCloseDate.slice(0, 10) : '—'}</td>
+                <td className="col-actions">
+                  <RowActions viewTo={`/dashboard/opportunities/${row.id}`} editTo={can(user, 'opportunities.write') && row.status === 'OPEN' ? `/dashboard/opportunities/${row.id}/edit` : undefined} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
+      ) : null}
+      {rows && rows.length > 0 && view === 'board' ? (
         <div className="kanban">
           {stages.map((column) => {
             const cards = rows.filter((row) => row.stageCode === column);
@@ -200,13 +237,17 @@ export function OpportunitiesPage() {
               <section className="col" key={column}>
                 <div className="col-head"><span>{column.replaceAll('_', ' ')}</span><span>{cards.length}</span></div>
                 {cards.map((row) => (
-                  <Link className="opp" key={row.id} to={`/dashboard/opportunities/${row.id}`}>
-                    <p className="b">{row.opportunityNo}</p>
-                    <p>{row.title}</p>
-                    <p className="small muted">{row.accountName} · {row.ownerName}</p>
-                    <p className="small">{row.expectedValue ? formatMoney(row.currencyCode, row.expectedValue) : 'No value'}</p>
-                    {row.closedAt ? <p className="small muted">Closed {new Date(row.closedAt).toLocaleDateString()}</p> : null}
-                  </Link>
+                  <div key={row.id}>
+                    <Link className="opp" to={`/dashboard/opportunities/${row.id}`}>
+                      <p className="b">{row.opportunityNo}</p>
+                      <p>{row.title}</p>
+                      <p className="small muted">{row.accountName} · {row.ownerName}</p>
+                      <p className="small">{row.expectedValue ? formatMoney(row.currencyCode, row.expectedValue) : 'No value'}</p>
+                      <p><StatusBadge value={row.status} /></p>
+                      {row.closedAt ? <p className="small muted">Closed {new Date(row.closedAt).toLocaleDateString()}</p> : null}
+                    </Link>
+                    {can(user, 'opportunities.write') && row.status === 'OPEN' ? <div className="row-actions" style={{ marginTop: 6 }}><RowActions editTo={`/dashboard/opportunities/${row.id}/edit`} /></div> : null}
+                  </div>
                 ))}
               </section>
             );
@@ -233,6 +274,7 @@ export function OpportunityForm() {
   const [followUp, setFollowUp] = useState('');
   const [waiver, setWaiver] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(Boolean(id));
 
   useEffect(() => {
@@ -248,6 +290,8 @@ export function OpportunityForm() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     try {
       const res = await apiRequest(id ? `/opportunities/${id}` : '/opportunities', {
@@ -261,29 +305,38 @@ export function OpportunityForm() {
       const saved = res.data as Opportunity;
       navigate(`/dashboard/opportunities/${saved.id}`);
     } catch (err: unknown) { setError(messageOf(err)); }
+    finally { setSaving(false); }
   };
 
   if (loading) return <div className="crm-card crm-skel" aria-busy="true" />;
   return (
     <>
       <p className="crumbs">Sales / Opportunities</p>
-      <div className="crm-head"><h1>{id ? 'Edit opportunity' : 'Add opportunity'}</h1></div>
-      {error ? <p role="alert">{error}</p> : null}
-      <form className="crm-card" onSubmit={submit}>
-        {id ? <p>Account stays with this opportunity.</p> : <AccountPicker value={accountId} onChange={setAccountId} />}
-        <RelatedPickers accountId={accountId} contactId={contactId} projectId={projectId} onContact={setContactId} onProject={setProjectId} />
-        <label className="crm-field">Title<input value={title} placeholder="Enter the sales opportunity name" onChange={(event) => setTitle(event.target.value)} required /></label>
-        <label className="crm-field">Description<textarea value={description} placeholder="Describe the opportunity" onChange={(event) => setDescription(event.target.value)} /></label>
-        <label className="crm-field">Product interest<input value={interest} placeholder="Which product or service is the customer considering?" onChange={(event) => setInterest(event.target.value)} /></label>
-        <div className="crm-grid g2">
-          <label className="crm-field">Expected value<input value={value} placeholder="e.g. 25000" onChange={(event) => setValue(event.target.value)} /></label>
-          <label className="crm-field">Probability<input value={probability} placeholder="Chance of winning, from 0 to 100" onChange={(event) => setProbability(event.target.value)} /></label>
-          <label className="crm-field">Expected close date<input type="date" value={closeDate} onChange={(event) => setCloseDate(event.target.value)} /></label>
-          <label className="crm-field">Next follow-up<input type="datetime-local" value={followUp} onChange={(event) => setFollowUp(event.target.value)} /></label>
-        </div>
-        <label className="crm-field">Why no follow-up is needed<textarea value={waiver} placeholder="Explain why no follow-up is needed" onChange={(event) => setWaiver(event.target.value)} /></label>
-        <p className="small muted">Set a follow-up or explain why none is needed. Currency is taken from the organization when a value is saved.</p>
-        <button className="btn btn-primary" type="submit">Save opportunity</button>
+      <div className="crm-head"><div><h1>{id ? 'Edit opportunity' : 'Add opportunity'}</h1><p>Fields marked * are required. Currency is taken from the organization when a value is saved.</p></div></div>
+      {error ? <ErrorState message={error} /> : null}
+      <form className="form-stack" onSubmit={submit}>
+        <FormSection title="Customer details" description={id ? 'The account stays with this opportunity.' : 'Choose the account this opportunity belongs to.'}>
+          {id ? null : <AccountPicker value={accountId} onChange={setAccountId} />}
+          <RelatedPickers accountId={accountId} contactId={contactId} projectId={projectId} onContact={setContactId} onProject={setProjectId} />
+        </FormSection>
+        <FormSection title="Opportunity information">
+          <label className="crm-field"><span>Title<abbr className="req" title="Required">*</abbr></span><input value={title} placeholder="Enter the sales opportunity name" onChange={(event) => setTitle(event.target.value)} required /></label>
+          <label className="crm-field">Description<textarea value={description} placeholder="Describe the opportunity" onChange={(event) => setDescription(event.target.value)} /></label>
+          <label className="crm-field">Product interest<input value={interest} placeholder="Which product or service is the customer considering?" onChange={(event) => setInterest(event.target.value)} /></label>
+        </FormSection>
+        <FormSection title="Value and follow-up" description="Set a follow-up, or explain why none is needed.">
+          <div className="crm-grid g2">
+            <label className="crm-field">Expected value<input value={value} placeholder="e.g. 25000" onChange={(event) => setValue(event.target.value)} /></label>
+            <label className="crm-field">Probability<input value={probability} placeholder="Chance of winning, from 0 to 100" onChange={(event) => setProbability(event.target.value)} /></label>
+            <label className="crm-field">Expected close date<input type="date" value={closeDate} onChange={(event) => setCloseDate(event.target.value)} /></label>
+            <label className="crm-field">Next follow-up<input type="datetime-local" value={followUp} onChange={(event) => setFollowUp(event.target.value)} /></label>
+          </div>
+          <label className="crm-field">Why no follow-up is needed<textarea value={waiver} placeholder="Explain why no follow-up is needed" onChange={(event) => setWaiver(event.target.value)} /></label>
+        </FormSection>
+        <FormActions>
+          <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save opportunity'}</button>
+          <Link className="btn btn-outline" to={id ? `/dashboard/opportunities/${id}` : '/dashboard/opportunities'}>Cancel</Link>
+        </FormActions>
       </form>
     </>
   );
@@ -454,25 +507,39 @@ export function QuotationsPage() {
   return (
     <>
       <p className="crumbs">Sales</p>
-      <div className="crm-head"><div><h1>Quotations</h1></div>{can(user, 'quotations.write') ? <Link className="btn btn-primary" to="/dashboard/quotations/new">Add quotation</Link> : null}</div>
-      <div className="crm-grid g2" style={{ marginBottom: 16 }}>
-        <label className="crm-field">Search<input value={query} placeholder="Search by number or account" onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
-        <label className="crm-field">Status
-          <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+      <div className="crm-head"><div><h1>Quotations</h1><p>Drafts can be edited. Approved and sent quotations stay on record and are revised instead of deleted.</p></div>{can(user, 'quotations.write') ? <Link className="btn btn-primary" to="/dashboard/quotations/new">Add quotation</Link> : null}</div>
+      <FilterPanel>
+        <label className="crm-search" style={{ maxWidth: 'none' }}><input aria-label="Search quotations" value={query} placeholder="Search by number or account" onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
+        <label>Status
+          <select aria-label="Status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
             <option value="">All statuses</option>
-            {['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'SENT', 'ACCEPTED', 'DECLINED', 'EXPIRED'].map((item) => <option key={item}>{item}</option>)}
+            {['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'SENT', 'ACCEPTED', 'DECLINED', 'EXPIRED'].map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
           </select>
         </label>
-        <label className="crm-field">Quote date from<input type="date" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} /></label>
-        <label className="crm-field">Quote date to<input type="date" value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} /></label>
-      </div>
-      {error ? <p role="alert">{error}</p> : null}
-      {loading && !rows ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {rows && rows.length === 0 ? <div className="crm-card empty"><p className="b">Nothing here yet</p><p>Records you are allowed to see will be listed here.</p></div> : null}
+        <label>Quote date from<input type="date" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} /></label>
+        <label>Quote date to<input type="date" value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} /></label>
+      </FilterPanel>
+      {error ? <ErrorState message={error} /> : null}
+      {loading && !rows ? <LoadingState /> : null}
+      {rows && rows.length === 0 ? <EmptyState title="No quotations yet"><p>Quotations you add will be listed here.</p></EmptyState> : null}
       {rows && rows.length > 0 ? (
-        <div className="tbl-wrap"><table><thead><tr><th>Number</th><th>Revision</th><th>Account</th><th>Status</th><th>Total</th></tr></thead><tbody>
-          {rows.map((row) => <tr key={row.id}><td><Link to={`/dashboard/quotations/${row.id}`}>{row.quotationNo}</Link></td><td>{row.revision}</td><td>{row.accountName}</td><td>{row.status}</td><td>{formatMoney(row.currencyCode, row.grandTotal)}</td></tr>)}
-        </tbody></table></div>
+        <DataTable caption="Quotations"><thead><tr><th>Number</th><th>Revision</th><th>Account</th><th>Status</th><th>Total</th><th className="col-actions">Actions</th></tr></thead><tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <td className="b">{row.quotationNo}</td>
+              <td>{row.revision}</td>
+              <td>{row.accountName}</td>
+              <td><StatusBadge value={row.status} /></td>
+              <td className="num">{formatMoney(row.currencyCode, row.grandTotal)}</td>
+              <td className="col-actions">
+                <RowActions
+                  viewTo={`/dashboard/quotations/${row.id}`}
+                  editTo={can(user, 'quotations.write') && row.status === 'DRAFT' ? `/dashboard/quotations/${row.id}/edit` : undefined}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody></DataTable>
       ) : null}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
     </>
@@ -497,6 +564,7 @@ export function QuotationForm() {
   const [error, setError] = useState('');
   const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [currency, setCurrency] = useState<string | null>(CURRENCY_CONFIG.code);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     apiRequest('/dashboard/stats')
       .then((res) => setCurrency((res.data as { currencyCode?: string | null }).currencyCode ?? CURRENCY_CONFIG.code))
@@ -528,7 +596,9 @@ export function QuotationForm() {
   const chosenOpportunity = opportunities.find((row) => row.id === opportunityId);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
     const opportunity = opportunities.find((row) => row.id === opportunityId);
+    setSaving(true);
     try {
       const res = await apiRequest(id ? `/quotations/${id}` : '/quotations', {
         method: id ? 'PUT' : 'POST',
@@ -536,51 +606,69 @@ export function QuotationForm() {
       });
       navigate(`/dashboard/quotations/${(res.data as Quotation).id}`);
     } catch (err: unknown) { setError(messageOf(err)); }
+    finally { setSaving(false); }
   };
   return (
     <>
       <p className="crumbs">Sales / Quotations</p>
-      <div className="crm-head"><h1>{id ? 'Edit draft quotation' : 'Add quotation'}</h1></div>
-      {error ? <p role="alert">{error}</p> : null}
-      <form className="crm-card" onSubmit={submit}>
-        <OptionSelect
-          label="Opportunity"
-          placeholder="Search and select an open opportunity"
-          value={opportunityId}
-          selectedLabel={chosenOpportunity ? `${chosenOpportunity.opportunityNo} · ${chosenOpportunity.title}` : ''}
-          options={opportunities.map((row) => ({ id: row.id, label: row.title, hint: row.opportunityNo }))}
-          status={listStatus}
-          emptyText="No open opportunities are available."
-          errorText="Opportunities could not be loaded."
-          onSelect={(id) => { const next = opportunities.find((row) => row.id === id); setOpportunityId(id); setAccountId(next?.accountId ?? ''); }}
-          onClear={() => { setOpportunityId(''); setAccountId(''); }}
-        />
-        <p className="muted">{chosenOpportunity?.accountName ? `Account: ${chosenOpportunity.accountName}` : 'Choose an opportunity to attach this quotation to its account.'}</p>
-        <label className="crm-field">Quote date<input type="date" value={quoteDate} onChange={(event) => setQuoteDate(event.target.value)} required /></label>
-        <label className="crm-field">Valid until<input type="date" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} /></label>
-        {lines.map((line, index) => (
-          <div className="crm-grid g4" key={index}>
-            <OptionSelect
-              label="Product"
-              placeholder="Search and select a catalogue product"
-              value={line.productId}
-              selectedLabel={products.find((product) => product.id === line.productId)?.name ?? ''}
-              options={products.map((product) => ({ id: product.id, label: product.name }))}
-              status={listStatus}
-              emptyText="No active products are available."
-              errorText="Products could not be loaded."
-              onSelect={(productId) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, productId, rate: products.find((product) => product.id === productId)?.defaultPrice ?? item.rate } : item))}
-              onClear={() => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, productId: '' } : item))}
-            />
-            <label className="crm-field">Quantity<input value={line.quantity} placeholder="e.g. 1" onChange={(event) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, quantity: event.target.value } : item))} /></label>
-            <label className="crm-field">Rate<input value={line.rate} placeholder="Price for one unit" onChange={(event) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, rate: event.target.value } : item))} /></label>
-            <label className="crm-field">Discount %<input value={line.discountPct} placeholder="e.g. 5" onChange={(event) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, discountPct: event.target.value } : item))} /></label>
+      <div className="crm-head"><div><h1>{id ? 'Edit draft quotation' : 'Add quotation'}</h1><p>Only drafts can be edited. Approved quotations are revised instead of deleted.</p></div></div>
+      {error ? <ErrorState message={error} /> : null}
+      <form className="form-stack" onSubmit={submit}>
+        <section className="crm-card">
+          <h3>Customer details</h3>
+          <OptionSelect
+            label="Opportunity"
+            placeholder="Search and select an open opportunity"
+            value={opportunityId}
+            selectedLabel={chosenOpportunity ? `${chosenOpportunity.opportunityNo} · ${chosenOpportunity.title}` : ''}
+            options={opportunities.map((row) => ({ id: row.id, label: row.title, hint: row.opportunityNo }))}
+            status={listStatus}
+            emptyText="No open opportunities are available."
+            errorText="Opportunities could not be loaded."
+            onSelect={(id) => { const next = opportunities.find((row) => row.id === id); setOpportunityId(id); setAccountId(next?.accountId ?? ''); }}
+            onClear={() => { setOpportunityId(''); setAccountId(''); }}
+          />
+          <p className="muted">{chosenOpportunity?.accountName ? `Account: ${chosenOpportunity.accountName}` : 'Choose an opportunity to attach this quotation to its account.'}</p>
+        </section>
+        <section className="crm-card">
+          <h3>Quotation information</h3>
+          <div className="crm-grid g2">
+            <label className="crm-field"><span>Quote date<abbr className="req" title="Required">*</abbr></span><input type="date" value={quoteDate} onChange={(event) => setQuoteDate(event.target.value)} required /></label>
+            <label className="crm-field">Valid until<input type="date" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} /></label>
           </div>
-        ))}
-        <button className="btn btn-outline" type="button" onClick={() => setLines((current) => [...current, { productId: '', quantity: '1', rate: '', discountPct: '0' }])}>Add line</button>
-        <p className="small muted">Preview before tax: {formatMoney(currency, preview)}. The server calculates tax and the stored total.</p>
-        {products.length === 0 ? <p>Add a product in Product Catalogue before a quotation can be saved.</p> : null}
-        <button className="btn btn-primary" type="submit">Save draft</button>
+        </section>
+        <section className="crm-card">
+          <h3>Products or services</h3>
+          {lines.map((line, index) => (
+            <div className="crm-grid g4" key={index}>
+              <OptionSelect
+                label="Product"
+                placeholder="Search and select a catalogue product"
+                value={line.productId}
+                selectedLabel={products.find((product) => product.id === line.productId)?.name ?? ''}
+                options={products.map((product) => ({ id: product.id, label: product.name }))}
+                status={listStatus}
+                emptyText="No active products are available."
+                errorText="Products could not be loaded."
+                onSelect={(productId) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, productId, rate: products.find((product) => product.id === productId)?.defaultPrice ?? item.rate } : item))}
+                onClear={() => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, productId: '' } : item))}
+              />
+              <label className="crm-field">Quantity<input value={line.quantity} placeholder="e.g. 1" onChange={(event) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, quantity: event.target.value } : item))} /></label>
+              <label className="crm-field">Rate<input value={line.rate} placeholder="Price for one unit" onChange={(event) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, rate: event.target.value } : item))} /></label>
+              <label className="crm-field">Discount %<input value={line.discountPct} placeholder="e.g. 5" onChange={(event) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, discountPct: event.target.value } : item))} /></label>
+            </div>
+          ))}
+          <button className="btn btn-outline" type="button" onClick={() => setLines((current) => [...current, { productId: '', quantity: '1', rate: '', discountPct: '0' }])}>Add line</button>
+          {products.length === 0 ? <p>Add a product in Product Catalogue before a quotation can be saved.</p> : null}
+        </section>
+        <section className="crm-card">
+          <h3>Pricing and taxes</h3>
+          <p className="small muted">Preview before tax: {formatMoney(currency, preview)}. The server calculates tax and the stored total.</p>
+        </section>
+        <FormActions>
+          <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save draft'}</button>
+          <Link className="btn btn-outline" to={id ? `/dashboard/quotations/${id}` : '/dashboard/quotations'}>Cancel</Link>
+        </FormActions>
       </form>
     </>
   );
@@ -662,6 +750,7 @@ export function QuotationDetail() {
 }
 
 export function TasksPage() {
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const overdue = searchParams.get('overdue') === 'true';
   const [mine, setMine] = useState(false);
@@ -695,14 +784,15 @@ export function TasksPage() {
   return (
     <>
       <p className="crumbs">Sales</p>
-      <div className="crm-head"><div><h1>Follow-ups and tasks</h1>{overdue ? <p>Showing tasks that are still open and past due.</p> : null}</div><Link className="btn btn-primary" to="/dashboard/tasks/new">Add task</Link></div>
+      <div className="crm-head"><div><h1>Follow-ups and tasks</h1><p>{overdue ? 'Showing tasks that are still open and past due.' : 'Open and in-progress tasks can be edited. Finished tasks stay on record.'}</p></div>{can(user, 'tasks.write') ? <Link className="btn btn-primary" to="/dashboard/tasks/new">Add task</Link> : null}</div>
       <div className="tabs" style={{ marginBottom: 16 }}>
         <button className={mine ? '' : 'on'} type="button" onClick={() => { setMine(false); setPage(1); }}>Visible tasks</button>
         <button className={mine ? 'on' : ''} type="button" onClick={() => { setMine(true); setPage(1); }}>My tasks</button>
       </div>
-      <div className="crm-grid g2" style={{ marginBottom: 16 }}>
-        <label className="crm-field">Status
-          <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+      <FilterPanel>
+        <label className="crm-search" style={{ maxWidth: 'none' }}><input aria-label="Search tasks" value={query} placeholder="Search by task title" onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
+        <label>Status
+          <select aria-label="Status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
             <option value="">All statuses</option>
             <option value="OPEN">Open</option>
             <option value="IN_PROGRESS">In progress</option>
@@ -710,26 +800,36 @@ export function TasksPage() {
             <option value="CANCELLED">Cancelled</option>
           </select>
         </label>
-        <label className="crm-field">Search<input value={query} placeholder="Search by task title" onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
-      </div>
-      {error ? <p role="alert">{error}</p> : null}
-      <h3>Tasks</h3>
-      {loading && !rows ? <div className="crm-card crm-skel" aria-busy="true" /> : <TaskTable rows={rows} />}
-      <div className="crm-row" style={{ marginTop: 12 }}>
-        <button className="btn btn-outline btn-sm" type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)}>Previous</button>
-        <span className="small">Page {pages.totalPages === 0 ? 0 : pages.page} of {pages.totalPages} · {pages.total} matching</span>
-        <button className="btn btn-outline btn-sm" type="button" disabled={loading || pages.totalPages === 0 || page >= pages.totalPages} onClick={() => setPage((current) => current + 1)}>Next</button>
-      </div>
+      </FilterPanel>
+      {error ? <ErrorState message={error} /> : null}
+      {loading && !rows ? <LoadingState /> : null}
+      {!error ? <TaskTable rows={rows} canEdit={can(user, 'tasks.write')} /> : null}
+      <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
     </>
   );
 }
 
-function TaskTable({ rows }: { rows: Task[] | null }) {
-  if (!rows) return <div className="crm-card crm-skel" aria-busy="true" />;
-  if (rows.length === 0) return <div className="crm-card empty"><p className="b">Nothing here yet</p><p>Records you are allowed to see will be listed here.</p></div>;
-  return <div className="tbl-wrap"><table><thead><tr><th>Title</th><th>Due</th><th>Assignee</th><th>Priority</th><th>Status</th><th>Source</th></tr></thead><tbody>
-    {rows.map((row) => <tr key={row.id}><td><Link to={`/dashboard/tasks/${row.id}`}>{row.title}</Link></td><td>{new Date(row.dueAt).toLocaleString()}</td><td>{row.assigneeName}</td><td>{row.priorityLabel}</td><td>{row.status}{row.overdue ? ' · overdue' : ''}</td><td>{row.source}</td></tr>)}
-  </tbody></table></div>;
+function TaskTable({ rows, canEdit }: { rows: Task[] | null; canEdit: boolean }) {
+  if (!rows) return null;
+  if (rows.length === 0) return <EmptyState title="Nothing here yet"><p>Records you are allowed to see will be listed here.</p></EmptyState>;
+  return <DataTable caption="Tasks and follow-ups"><thead><tr><th>Title</th><th>Due</th><th>Assignee</th><th>Priority</th><th>Status</th><th>Source</th><th className="col-actions">Actions</th></tr></thead><tbody>
+    {rows.map((row) => (
+      <tr key={row.id}>
+        <td><span className="clip" title={row.title}>{row.title}</span></td>
+        <td>{formatWhen(row.dueAt)}</td>
+        <td>{row.assigneeName}</td>
+        <td>{row.priorityLabel ? <StatusBadge value={row.priorityLabel} /> : '—'}</td>
+        <td><StatusBadge value={row.status} suffix={row.overdue ? '· overdue' : undefined} /></td>
+        <td>{row.source}</td>
+        <td className="col-actions">
+          <RowActions
+            viewTo={`/dashboard/tasks/${row.id}`}
+            editTo={canEdit && (row.status === 'OPEN' || row.status === 'IN_PROGRESS') ? `/dashboard/tasks/${row.id}/edit` : undefined}
+          />
+        </td>
+      </tr>
+    ))}
+  </tbody></DataTable>;
 }
 
 export function TaskForm() {
@@ -749,6 +849,7 @@ export function TaskForm() {
   const [enquiries, setEnquiries] = useState<Array<{ id: string; title: string; enquiryNo?: string }>>([]);
   const [opportunities, setOpportunities] = useState<Array<{ id: string; title: string; opportunityNo?: string }>>([]);
   const [linkStatus, setLinkStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [saving, setSaving] = useState(false);
   const [linkError, setLinkError] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
@@ -789,6 +890,9 @@ export function TaskForm() {
   }, [id]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError('');
     try {
       const res = await apiRequest(id ? `/tasks/${id}` : '/tasks', {
         method: id ? 'PUT' : 'POST',
@@ -799,15 +903,19 @@ export function TaskForm() {
       });
       navigate(`/dashboard/tasks/${(res.data as Task).id}`);
     } catch (err: unknown) { setError(messageOf(err)); }
+    finally { setSaving(false); }
   };
   return (
     <>
       <p className="crumbs">Sales / Tasks</p>
-      <div className="crm-head"><h1>{id ? 'Edit task' : 'Add task'}</h1></div>
-      {error ? <p role="alert">{error}</p> : null}
-      <form className="crm-card" onSubmit={submit}>
-        {id ? <p>The related account stays with this task.</p> : <AccountPicker value={accountId} onChange={setAccountId} />}
-        <RelatedPickers accountId={accountId} contactId={contactId} projectId={projectId} onContact={setContactId} onProject={setProjectId} />
+      <div className="crm-head"><div><h1>{id ? 'Edit task' : 'Add task'}</h1><p>Fields marked * are required.</p></div></div>
+      {error ? <ErrorState message={error} /> : null}
+      <form className="form-stack" onSubmit={submit}>
+        <FormSection title="Customer details" description={id ? 'The related account stays with this task.' : 'Choose the account this task belongs to.'}>
+          {id ? null : <AccountPicker value={accountId} onChange={setAccountId} />}
+          <RelatedPickers accountId={accountId} contactId={contactId} projectId={projectId} onContact={setContactId} onProject={setProjectId} />
+        </FormSection>
+        <FormSection title="Related records">
         <OptionSelect
           label="Related enquiry"
           placeholder="Select an enquiry"
@@ -836,16 +944,24 @@ export function TaskForm() {
           onSelect={setOpportunityId}
           onClear={() => setOpportunityId('')}
         />
-        <label className="crm-field">Title<input value={title} placeholder="What needs to be completed?" onChange={(event) => setTitle(event.target.value)} required /></label>
-        <label className="crm-field">Description<textarea value={description} placeholder="Add any details the assignee should know" onChange={(event) => setDescription(event.target.value)} /></label>
-        <label className="crm-field">Priority
-          <select value={priorityId} onChange={(event) => setPriorityId(event.target.value)} required>
-            <option value="">Choose a priority</option>
-            {(lists.task_priorities ?? []).filter((row) => row.is_active !== false).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
-          </select>
-        </label>
-        <label className="crm-field">Due<input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} required /></label>
-        <button className="btn btn-primary" type="submit">Save task</button>
+        </FormSection>
+        <FormSection title="Task information">
+          <label className="crm-field"><span>Title<abbr className="req" title="Required">*</abbr></span><input value={title} placeholder="What needs to be completed?" onChange={(event) => setTitle(event.target.value)} required /></label>
+          <label className="crm-field">Description<textarea value={description} placeholder="Add any details the assignee should know" onChange={(event) => setDescription(event.target.value)} /></label>
+          <div className="crm-grid g2">
+            <label className="crm-field"><span>Priority<abbr className="req" title="Required">*</abbr></span>
+              <select value={priorityId} onChange={(event) => setPriorityId(event.target.value)} required>
+                <option value="">Choose a priority</option>
+                {(lists.task_priorities ?? []).filter((row) => row.is_active !== false).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
+              </select>
+            </label>
+            <label className="crm-field"><span>Due<abbr className="req" title="Required">*</abbr></span><input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} required /></label>
+          </div>
+        </FormSection>
+        <FormActions>
+          <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save task'}</button>
+          <Link className="btn btn-outline" to={id ? `/dashboard/tasks/${id}` : '/dashboard/tasks'}>Cancel</Link>
+        </FormActions>
       </form>
     </>
   );

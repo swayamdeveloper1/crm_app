@@ -7,6 +7,11 @@ import { ActivityHistory } from './ActivityHistory';
 import { ListPager } from './ListPager';
 import { DocumentsPanel } from '../documents/DocumentsPanel';
 import { AccountSelect, OptionSelect } from '../../components/forms/LinkedSelects';
+import { DataTable } from '../../components/crm/DataTable';
+import { FilterPanel } from '../../components/crm/FilterPanel';
+import { EmptyState, ErrorState, LoadingState } from '../../components/crm/ListingState';
+import { RowActions } from '../../components/crm/RowActions';
+import { StatusBadge } from '../../components/crm/StatusBadge';
 import { PICKER_CAP_MESSAGE, PICKER_PAGE_CAP } from '../../services/pages';
 import { formatMoney } from '../../lib/money';
 
@@ -67,30 +72,39 @@ export function ComplaintsPage() {
   return (
     <>
       <p className="crumbs">Service</p>
-      <div className="crm-head"><h1>Complaints and service requests</h1></div>
+      <div className="crm-head"><div><h1>Complaints and service requests</h1><p>Service records move through status changes. They are not deleted.</p></div></div>
       {can(user, 'complaints.write') ? <ComplaintForm onSaved={() => { setPage(1); setAttempt((current) => current + 1); }} /> : null}
-      <div className="crm-grid g2" style={{ marginBottom: 16 }}>
-        <label className="crm-field">Search<input value={query} placeholder="Search by number or subject" onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
-        <label className="crm-field">Status
-          <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+      <FilterPanel>
+        <label className="crm-search" style={{ maxWidth: 'none' }}><input aria-label="Search complaints" value={query} placeholder="Search by number or subject" onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
+        <label>Status
+          <select aria-label="Status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
             <option value="">All statuses</option>
             {['ASSIGNED', 'IN_PROGRESS', 'WAITING', 'RESOLVED', 'CLOSURE_REQUESTED', 'CLOSED', 'REOPENED'].map((item) => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}
           </select>
         </label>
-        <label className="crm-field">Resolution clock
-          <select value={sla} onChange={(event) => { setSla(event.target.value); setPage(1); }}>
+        <label>Resolution clock
+          <select aria-label="Resolution clock" value={sla} onChange={(event) => { setSla(event.target.value); setPage(1); }}>
             <option value="">All open and closed</option>
             <option value="breached">Currently past the resolution deadline</option>
           </select>
         </label>
-      </div>
-      {error ? <p role="alert">{error}</p> : null}
-      {loading && !rows ? <div className="crm-card crm-skel" aria-busy="true" /> : null}
-      {rows && rows.length === 0 ? <div className="crm-card empty"><p className="b">Nothing here yet</p><p>Records you are allowed to see will be listed here.</p></div> : null}
+      </FilterPanel>
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
+      {loading && !rows ? <LoadingState /> : null}
+      {rows && rows.length === 0 ? <EmptyState title="No complaints yet"><p>Service requests you register will be listed here.</p></EmptyState> : null}
       {rows && rows.length > 0 ? (
-        <div className="tbl-wrap"><table><thead><tr><th>Number</th><th>Subject</th><th>Account</th><th>Status</th><th>Assignee</th></tr></thead><tbody>
-          {rows.map((row) => <tr key={row.id}><td><Link to={`/dashboard/complaints/${row.id}`}>{row.complaintNo}</Link></td><td>{row.subject}</td><td>{row.accountName}</td><td>{row.status}</td><td>{row.assigneeName}</td></tr>)}
-        </tbody></table></div>
+        <DataTable caption="Complaints and service requests"><thead><tr><th>Number</th><th>Subject</th><th>Account</th><th>Status</th><th>Assignee</th><th className="col-actions">Actions</th></tr></thead><tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <td className="b">{row.complaintNo}</td>
+              <td><span className="clip" title={row.subject}>{row.subject}</span></td>
+              <td>{row.accountName}</td>
+              <td><StatusBadge value={row.status} /></td>
+              <td>{row.assigneeName}</td>
+              <td className="col-actions"><RowActions viewTo={`/dashboard/complaints/${row.id}`} /></td>
+            </tr>
+          ))}
+        </tbody></DataTable>
       ) : null}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
     </>

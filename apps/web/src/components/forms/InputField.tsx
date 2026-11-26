@@ -12,7 +12,7 @@ export function InputField({ label, error, hint, className = '', id, ...props }:
 
   return (
     <div className={`space-y-1.5 ${className}`}>
-      <label htmlFor={inputId} className="block text-sm font-semibold text-brand">{label}</label>
+      <label htmlFor={inputId} className="block text-sm font-semibold text-brand">{label}{props.required ? <abbr className="req" title="Required">*</abbr> : null}</label>
       <input
         id={inputId}
         className={`field ${className}`}
