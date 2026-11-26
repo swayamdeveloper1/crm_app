@@ -58,7 +58,7 @@ const profile = {
   taxIdValue: 'VAT100200',
   secondaryTaxIdLabel: '',
   secondaryTaxIdValue: '',
-  currencyCode: 'AED',
+  currencyCode: 'INR',
   timezone: 'Asia/Dubai',
   contactEmail: 'office@swayam.com',
   contactPhone: '+971 4 000 0000',

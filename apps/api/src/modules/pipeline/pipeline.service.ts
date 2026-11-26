@@ -1,5 +1,6 @@
 import { Request } from 'express';
 import { PoolClient } from 'pg';
+import { formatMoney } from '@packages/shared';
 import { normalizeProjectName, ProjectInput } from '@packages/validation';
 import { PermissionScope } from '../../constants/access';
 import { AppError } from '../../utils/appError';
@@ -772,11 +773,11 @@ export async function quotationDocument(id: string, scope: PermissionScope, acto
     `Opportunity: ${quotation.opportunityNo}`,
     `Currency: ${quotation.currencyCode}`,
     `Status: ${quotation.status}`,
-    ...quotation.lines.map((line: any) => `${line.line_no}. ${line.description} x ${line.quantity} @ ${line.rate} = ${line.line_total}`),
-    `Subtotal ${quotation.subtotal}`,
-    `Discount ${quotation.discountTotal}`,
-    `Tax ${quotation.taxTotal}`,
-    `Total ${quotation.grandTotal}`
+    ...quotation.lines.map((line: any) => `${line.line_no}. ${line.description} x ${line.quantity} @ ${formatMoney(quotation.currencyCode, line.rate)} = ${formatMoney(quotation.currencyCode, line.line_total)}`),
+    `Subtotal ${formatMoney(quotation.currencyCode, quotation.subtotal)}`,
+    `Discount ${formatMoney(quotation.currencyCode, quotation.discountTotal)}`,
+    `Tax ${formatMoney(quotation.currencyCode, quotation.taxTotal)}`,
+    `Total ${formatMoney(quotation.currencyCode, quotation.grandTotal)}`
   ]);
 }
 
@@ -1115,7 +1116,8 @@ export async function listProducts(filters: Record<string, string | undefined>) 
     id: row.id, code: row.code, name: row.name, description: row.description, defaultPrice: row.default_price, isActive: row.is_active,
     categoryId: row.category_id, unitId: row.unit_id, taxCategoryId: row.tax_category_id, unitLabel: row.unit_label, taxRate: row.tax_rate
   }));
-  return { items, page, pageSize, total, totalPages };
+  const currency = await query<{ currency_code: string }>('SELECT currency_code FROM organization_profile LIMIT 1');
+  return { items, page, pageSize, total, totalPages, currencyCode: currency.rows[0]?.currency_code ?? null };
 }
 
 type ReportFilters = {
@@ -1247,9 +1249,11 @@ export async function salesReport(scope: PermissionScope, actor: Actor, filters:
   const taskDecided = (taskCounts.OPEN ?? 0) + (taskCounts.IN_PROGRESS ?? 0) + (taskCounts.COMPLETED ?? 0);
   const follow = followSummary.rows[0] as { upcoming: number; overdue: number; completed: number };
   const followDecided = Number(follow.upcoming) + Number(follow.overdue) + Number(follow.completed);
+  const orgCurrency = await query<{ currency_code: string }>('SELECT currency_code FROM organization_profile LIMIT 1');
   const closed = performance.rows[0] as { won: number; lost: number; won_expected_value: string; lost_expected_value: string; average_closure_seconds: string };
   const decided = closed.won + closed.lost;
   return {
+    currencyCode: orgCurrency.rows[0]?.currency_code ?? null,
     pipeline: pipeline.rows, tasks: tasks.rows[0], quotations: quotes.rows, enquiries: enquiries.rows,
     enquirySources: sources.rows, enquiryCategories: categories.rows, owners: owners.rows,
     openByOwner: openOwners.rows, openByTeam: openTeams.rows,

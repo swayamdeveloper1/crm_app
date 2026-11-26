@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { apiFile, apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
-import { formatMoney } from '../../lib/money';
+import { CURRENCY_CONFIG, formatMoney } from '../../lib/money';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
 import { ActivityHistory, FollowUpList } from './ActivityHistory';
@@ -496,6 +496,12 @@ export function QuotationForm() {
   const [lines, setLines] = useState<Array<{ productId: string; quantity: string; rate: string; discountPct: string }>>([{ productId: '', quantity: '1', rate: '', discountPct: '0' }]);
   const [error, setError] = useState('');
   const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [currency, setCurrency] = useState<string | null>(CURRENCY_CONFIG.code);
+  useEffect(() => {
+    apiRequest('/dashboard/stats')
+      .then((res) => setCurrency((res.data as { currencyCode?: string | null }).currencyCode ?? CURRENCY_CONFIG.code))
+      .catch(() => setCurrency(CURRENCY_CONFIG.code));
+  }, []);
   useEffect(() => {
     setListStatus('loading');
     Promise.all([
@@ -572,7 +578,7 @@ export function QuotationForm() {
           </div>
         ))}
         <button className="btn btn-outline" type="button" onClick={() => setLines((current) => [...current, { productId: '', quantity: '1', rate: '', discountPct: '0' }])}>Add line</button>
-        <p className="small muted">Preview before tax: {preview.toFixed(2)}. The server calculates tax and the stored total.</p>
+        <p className="small muted">Preview before tax: {formatMoney(currency, preview)}. The server calculates tax and the stored total.</p>
         {products.length === 0 ? <p>Add a product in Product Catalogue before a quotation can be saved.</p> : null}
         <button className="btn btn-primary" type="submit">Save draft</button>
       </form>
@@ -625,7 +631,7 @@ export function QuotationDetail() {
       {row.exceedsDiscountPolicy ? <p role="status">A line discount is above the configured limit of {row.discountLimit}%. Approval is still required.</p> : null}
       <section className="crm-card">
         <table><thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Discount</th><th>Total</th></tr></thead><tbody>
-          {row.lines.map((line) => <tr key={line.line_no}><td>{line.description}</td><td>{line.quantity}</td><td>{line.rate}</td><td>{line.discount_pct}%</td><td>{line.line_total}</td></tr>)}
+          {row.lines.map((line) => <tr key={line.line_no}><td>{line.description}</td><td>{line.quantity}</td><td>{formatMoney(row.currencyCode, line.rate)}</td><td>{line.discount_pct}%</td><td>{formatMoney(row.currencyCode, line.line_total)}</td></tr>)}
         </tbody></table>
         <p style={{ marginTop: 12 }}>Subtotal {formatMoney(row.currencyCode, row.subtotal)} · Discount {formatMoney(row.currencyCode, row.discountTotal)} · Tax {formatMoney(row.currencyCode, row.taxTotal)} · Total {formatMoney(row.currencyCode, row.grandTotal)}</p>
       </section>

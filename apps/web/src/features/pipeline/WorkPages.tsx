@@ -8,6 +8,7 @@ import { can } from '../../utils/permissions';
 import { ActivityHistory } from './ActivityHistory';
 import { ListPager } from './ListPager';
 import { optionIdAfterOptionsLoad } from './productFormOptions';
+import { CURRENCY_CONFIG, formatMoney } from '../../lib/money';
 
 type Row = Record<string, string | number | boolean | null>;
 
@@ -78,6 +79,7 @@ export function ProductsPage() {
   const [categoryId, setCategoryId] = useState('');
   const [active, setActive] = useState('true');
   const [categories, setCategories] = useState<Array<{ id: string; label: string }>>([]);
+  const [currency, setCurrency] = useState<string | null>(CURRENCY_CONFIG.code);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     apiRequest('/masters/reference')
@@ -95,8 +97,10 @@ export function ProductsPage() {
       .then((res) => {
         if (cancelled) return;
         const items = res.data as ProductRow[];
+        const pageInfo = res.pagination as { totalPages?: number; total?: number; currencyCode?: string | null } | undefined;
         setRows(items);
-        setPages({ totalPages: res.pagination?.totalPages ?? 0, total: res.pagination?.total ?? items.length });
+        setCurrency(pageInfo?.currencyCode ?? CURRENCY_CONFIG.code);
+        setPages({ totalPages: pageInfo?.totalPages ?? 0, total: pageInfo?.total ?? items.length });
       })
       .catch((err: unknown) => { if (!cancelled) setError(err instanceof Error ? err.message : 'The list could not be loaded'); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -125,7 +129,7 @@ export function ProductsPage() {
         <div className="tbl-wrap"><table><thead><tr><th>Code</th><th>Name</th><th>Price</th><th>Unit</th><th>Status</th>{can(user, 'products.write') ? <th></th> : null}</tr></thead><tbody>
           {rows.map((row) => (
             <tr key={row.id}>
-              <td>{row.code}</td><td>{row.name}</td><td>{row.defaultPrice}</td><td>{row.unitLabel}</td>
+              <td>{row.code}</td><td>{row.name}</td><td>{formatMoney(currency, row.defaultPrice)}</td><td>{row.unitLabel}</td>
               <td>{row.isActive ? 'Active' : 'Inactive'}</td>
               {can(user, 'products.write') ? <td><button className="btn btn-outline btn-sm" type="button" onClick={() => setEditing(row)}>Edit</button></td> : null}
             </tr>

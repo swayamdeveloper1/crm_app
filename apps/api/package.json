@@ -17,6 +17,7 @@
     "lint": "eslint src/"
   },
   "dependencies": {
+    "@packages/shared": "workspace:*",
     "@packages/validation": "workspace:*",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",

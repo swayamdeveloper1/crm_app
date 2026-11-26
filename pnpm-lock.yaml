@@ -23,6 +23,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@packages/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@packages/validation':
         specifier: workspace:*
         version: link:../../packages/validation
@@ -84,6 +87,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@packages/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       clsx:
         specifier: ^2.1.1
         version: 2.1.1

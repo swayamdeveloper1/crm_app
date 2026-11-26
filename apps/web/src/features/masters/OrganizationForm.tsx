@@ -36,13 +36,13 @@ const empty: Profile = {
   city: '',
   region: '',
   postalCode: '',
-  countryCode: '',
+  countryCode: 'IN',
   taxIdLabel: '',
   taxIdValue: '',
   secondaryTaxIdLabel: '',
   secondaryTaxIdValue: '',
-  currencyCode: '',
-  timezone: '',
+  currencyCode: 'INR',
+  timezone: 'Asia/Kolkata',
   contactEmail: '',
   contactPhone: '',
   website: ''
@@ -121,14 +121,14 @@ export function OrganizationForm() {
           <h3 className="md:col-span-2 text-sm font-semibold text-brand">Address</h3>
           <InputField label="Address line 1" value={profile.addressLine1} onChange={set('addressLine1')} error={fieldErrors.addressLine1} disabled={!writable} required={writable} />
           <InputField label="Address line 2" value={profile.addressLine2 || ''} onChange={set('addressLine2')} error={fieldErrors.addressLine2} disabled={!writable} />
-          <InputField label="City" value={profile.city} placeholder="e.g. Dubai" onChange={set('city')} error={fieldErrors.city} disabled={!writable} required={writable} />
-          <InputField label="State or region" value={profile.region} placeholder="e.g. Dubai" onChange={set('region')} error={fieldErrors.region} disabled={!writable} required={writable} />
+          <InputField label="City" value={profile.city} placeholder="e.g. Mumbai" onChange={set('city')} error={fieldErrors.city} disabled={!writable} required={writable} />
+          <InputField label="State or region" value={profile.region} placeholder="e.g. Maharashtra" onChange={set('region')} error={fieldErrors.region} disabled={!writable} required={writable} />
           <InputField label="Postal code" value={profile.postalCode} placeholder="Enter the postal code" onChange={set('postalCode')} error={fieldErrors.postalCode} disabled={!writable} required={writable} />
-          <InputField label="Country" value={profile.countryCode} onChange={set('countryCode')} error={fieldErrors.countryCode} hint="ISO code, such as AE or US" disabled={!writable} required={writable} maxLength={2} />
+          <InputField label="Country" value={profile.countryCode} onChange={set('countryCode')} error={fieldErrors.countryCode} hint="ISO code, such as IN" disabled={!writable} required={writable} maxLength={2} />
         </section>
         <section className="grid gap-3 md:grid-cols-2">
           <h3 className="md:col-span-2 text-sm font-semibold text-brand">Business and tax information</h3>
-          <InputField label="Tax identifier label" value={profile.taxIdLabel || ''} onChange={set('taxIdLabel')} error={fieldErrors.taxIdLabel} hint="Examples: VAT, EIN, GSTIN" disabled={!writable} />
+          <InputField label="Tax identifier label" value={profile.taxIdLabel || ''} onChange={set('taxIdLabel')} error={fieldErrors.taxIdLabel} hint="Examples: GSTIN, PAN" disabled={!writable} />
           <InputField label="Tax identifier" value={profile.taxIdValue || ''} onChange={set('taxIdValue')} error={fieldErrors.taxIdValue} disabled={!writable} />
           <InputField label="Second tax identifier label" value={profile.secondaryTaxIdLabel || ''} onChange={set('secondaryTaxIdLabel')} error={fieldErrors.secondaryTaxIdLabel} disabled={!writable} />
           <InputField label="Second tax identifier" value={profile.secondaryTaxIdValue || ''} onChange={set('secondaryTaxIdValue')} error={fieldErrors.secondaryTaxIdValue} disabled={!writable} />

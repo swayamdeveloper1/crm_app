@@ -8,6 +8,7 @@ import { ListPager } from './ListPager';
 import { DocumentsPanel } from '../documents/DocumentsPanel';
 import { AccountSelect, OptionSelect } from '../../components/forms/LinkedSelects';
 import { PICKER_CAP_MESSAGE, PICKER_PAGE_CAP } from '../../services/pages';
+import { formatMoney } from '../../lib/money';
 
 type Named = { id: string; label?: string; name?: string; code?: string; is_active?: boolean };
 type Complaint = {
@@ -252,6 +253,7 @@ export function ComplaintDetail() {
 
 type Report = {
   sales: null | {
+    currencyCode?: string | null;
     pipeline: Array<{ code: string; label?: string; count: number; value: string }>;
     tasks: { open: number; overdue: number; overdue_enquiry_follow_ups?: number };
     quotations: Array<{ status: string; count: number; value: string }>;
@@ -319,6 +321,7 @@ export function ReportsPage() {
   if (error) return <><p className="crumbs">Insights</p><h1>Reports</h1><div className="crm-card empty" role="alert"><p>{error}</p></div></>;
   if (!report) return <><p className="crumbs">Insights</p><h1>Reports</h1><div className="crm-card crm-skel" aria-busy="true" /></>;
   const sales = report.sales;
+  const currency = sales?.currencyCode ?? null;
   const enquiries = (sales?.enquiries ?? []).filter((row) => !status || row.status === status);
   return (
     <>
@@ -349,28 +352,28 @@ export function ReportsPage() {
           </form>
           <p className="small muted">Dates use the organization timezone. Closed results use the closure time. The forecast uses the expected close date. Complaint figures use the creation time. Overdue follow-ups stay current. Expected value and accepted quotation totals are shown separately.</p>
           <div className="crm-grid g4">
-            <article className="crm-card kpi"><span className="lbl">Open pipeline</span><span className="val">{sales.openPipeline?.count ?? 0}</span><span className="small">{sales.openPipeline?.value ?? '0'} expected</span></article>
-            <article className="crm-card kpi"><span className="lbl">Won expected value</span><span className="val">{sales.performance?.won ?? 0}</span><span className="small">{sales.performance?.wonExpectedValue ?? '0'}</span></article>
-            <article className="crm-card kpi"><span className="lbl">Lost expected value</span><span className="val">{sales.performance?.lost ?? 0}</span><span className="small">{sales.performance?.lostExpectedValue ?? '0'}</span></article>
+            <article className="crm-card kpi"><span className="lbl">Open pipeline</span><span className="val">{sales.openPipeline?.count ?? 0}</span><span className="small">{formatMoney(currency, sales.openPipeline?.value ?? 0)} expected</span></article>
+            <article className="crm-card kpi"><span className="lbl">Won expected value</span><span className="val">{sales.performance?.won ?? 0}</span><span className="small">{formatMoney(currency, sales.performance?.wonExpectedValue ?? 0)}</span></article>
+            <article className="crm-card kpi"><span className="lbl">Lost expected value</span><span className="val">{sales.performance?.lost ?? 0}</span><span className="small">{formatMoney(currency, sales.performance?.lostExpectedValue ?? 0)}</span></article>
             <article className="crm-card kpi"><span className="lbl">Conversion</span><span className="val">{sales.performance?.conversionRate == null ? '—' : `${sales.performance.conversionRate}%`}</span><span className="small">{sales.performance?.averageClosureHours ?? '0.00'} hours to close</span></article>
           </div>
-          <section className="crm-card" style={{ marginTop: 16 }}><h3>Opportunity pipeline</h3><CountTable rows={sales.pipeline} labelKey="label" extraKey="value" /></section>
+          <section className="crm-card" style={{ marginTop: 16 }}><h3>Opportunity pipeline</h3><CountTable rows={sales.pipeline} labelKey="label" extraKey="value" money currency={currency} /></section>
           <div className="crm-grid g2" style={{ marginTop: 16 }}>
-            <section className="crm-card"><h3>Open pipeline by owner</h3><CountTable rows={sales.openByOwner ?? []} labelKey="owner" extraKey="value" /></section>
-            <section className="crm-card"><h3>Open pipeline by team</h3><CountTable rows={sales.openByTeam ?? []} labelKey="team" extraKey="value" /></section>
+            <section className="crm-card"><h3>Open pipeline by owner</h3><CountTable rows={sales.openByOwner ?? []} labelKey="owner" extraKey="value" money currency={currency} /></section>
+            <section className="crm-card"><h3>Open pipeline by team</h3><CountTable rows={sales.openByTeam ?? []} labelKey="team" extraKey="value" money currency={currency} /></section>
           </div>
           <section className="crm-card" style={{ marginTop: 16 }}><h3>Age in the current stage</h3><p className="small muted">Average days since the latest move into the current stage, or since creation when there is no stage history. Open opportunities only.</p><CountTable rows={(sales.ageing ?? []).map((row) => ({ stage: row.stage, count: row.count, value: `${row.average_days} days` }))} labelKey="stage" extraKey="value" /></section>
-          <section className="crm-card" style={{ marginTop: 16 }}><h3>Expected closure month</h3><CountTable rows={sales.expectedClosure ?? []} labelKey="period" extraKey="value" /></section>
+          <section className="crm-card" style={{ marginTop: 16 }}><h3>Expected closure month</h3><CountTable rows={sales.expectedClosure ?? []} labelKey="period" extraKey="value" money currency={currency} /></section>
           <section className="crm-card" style={{ marginTop: 16 }}>
             <h3>Revenue forecast</h3>
             <p className="small muted">Weighted value is expected value multiplied by the opportunity probability. It is not an accepted quotation total. Won expected value below is recorded only after an opportunity is won.</p>
-            <p>Won expected value in this period: {sales.forecast?.wonExpectedValue?.won_expected_value ?? '0'} across {sales.forecast?.wonExpectedValue?.count ?? 0} opportunities.</p>
+            <p>Won expected value in this period: {formatMoney(currency, sales.forecast?.wonExpectedValue?.won_expected_value ?? 0)} across {sales.forecast?.wonExpectedValue?.count ?? 0} opportunities.</p>
             <h4>By expected close month</h4>
-            <ForecastTable rows={sales.forecast?.months ?? []} labelKey="period" />
+            <ForecastTable rows={sales.forecast?.months ?? []} labelKey="period" currency={currency} />
             <h4>By stage</h4>
-            <ForecastTable rows={sales.forecast?.stages ?? []} labelKey="stage" />
+            <ForecastTable rows={sales.forecast?.stages ?? []} labelKey="stage" currency={currency} />
             <h4>By owner</h4>
-            <ForecastTable rows={sales.forecast?.owners ?? []} labelKey="owner" />
+            <ForecastTable rows={sales.forecast?.owners ?? []} labelKey="owner" currency={currency} />
           </section>
           <div className="crm-grid g2" style={{ marginTop: 16 }}>
             <section className="crm-card"><h3>Enquiries by owner</h3><p className="small muted">Owned is every enquiry. Assigned is the enquiry status. Qualified includes converted enquiries.</p>{(sales.enquiryOwners ?? []).length === 0 ? <p className="muted">Nothing to report yet.</p> : <div className="tbl-wrap"><table><thead><tr><th>Owner</th><th>Owned</th><th>Assigned</th><th>Qualified</th></tr></thead><tbody>{sales.enquiryOwners?.map((row) => <tr key={row.owner}><td>{row.owner}</td><td>{row.owned}</td><td>{row.assigned}</td><td>{row.qualified}</td></tr>)}</tbody></table></div>}</section>
@@ -386,7 +389,7 @@ export function ReportsPage() {
             <section className="crm-card"><h3>Activities by account</h3><CountTable rows={sales.activityAccounts ?? []} labelKey="account" /></section>
             <section className="crm-card"><h3>Activities by project</h3><CountTable rows={sales.activityProjects ?? []} labelKey="project" /></section>
           </div>
-          <section className="crm-card" style={{ marginTop: 16 }}><h3>Quotations</h3><CountTable rows={sales.quotations} labelKey="status" extraKey="value" /></section>
+          <section className="crm-card" style={{ marginTop: 16 }}><h3>Quotations</h3><CountTable rows={sales.quotations} labelKey="status" extraKey="value" money currency={currency} /></section>
           <section className="crm-card" style={{ marginTop: 16 }}>
             <h3>Enquiries by status</h3>
             <label className="crm-field">Status filter
@@ -401,16 +404,16 @@ export function ReportsPage() {
             <section className="crm-card"><h3>Enquiries by source</h3><CountTable rows={sales.enquirySources ?? []} labelKey="label" /></section>
             <section className="crm-card"><h3>Enquiries by category</h3><CountTable rows={sales.enquiryCategories ?? []} labelKey="label" /></section>
           </div>
-          <section className="crm-card" style={{ marginTop: 16 }}><h3>Pipeline by owner</h3><CountTable rows={sales.owners ?? []} labelKey="owner" extraKey="value" /></section>
+          <section className="crm-card" style={{ marginTop: 16 }}><h3>Pipeline by owner</h3><CountTable rows={sales.owners ?? []} labelKey="owner" extraKey="value" money currency={currency} /></section>
           <section className="crm-card" style={{ marginTop: 16 }}>
             <h3>Lost opportunities</h3>
             <p className="small muted">Value is the opportunity expected value, not a quotation total.</p>
-            <h4>By reason</h4><CountTable rows={sales.lostReasons ?? []} labelKey="reason" extraKey="value" />
-            <h4>By owner</h4><CountTable rows={sales.lostOwners ?? []} labelKey="owner" extraKey="value" />
-            <h4>By team</h4><CountTable rows={sales.lostTeams ?? []} labelKey="team" extraKey="value" />
-            <h4>By month</h4><CountTable rows={sales.lostPeriods ?? []} labelKey="period" extraKey="value" />
-            <h4>By quarter</h4><CountTable rows={sales.lostQuarters ?? []} labelKey="period" extraKey="value" />
-            <h4>By competitor</h4><CountTable rows={sales.competitors ?? []} labelKey="competitor" extraKey="value" />
+            <h4>By reason</h4><CountTable rows={sales.lostReasons ?? []} labelKey="reason" extraKey="value" money currency={currency} />
+            <h4>By owner</h4><CountTable rows={sales.lostOwners ?? []} labelKey="owner" extraKey="value" money currency={currency} />
+            <h4>By team</h4><CountTable rows={sales.lostTeams ?? []} labelKey="team" extraKey="value" money currency={currency} />
+            <h4>By month</h4><CountTable rows={sales.lostPeriods ?? []} labelKey="period" extraKey="value" money currency={currency} />
+            <h4>By quarter</h4><CountTable rows={sales.lostQuarters ?? []} labelKey="period" extraKey="value" money currency={currency} />
+            <h4>By competitor</h4><CountTable rows={sales.competitors ?? []} labelKey="competitor" extraKey="value" money currency={currency} />
           </section>
         </>
       ) : null}
@@ -435,16 +438,16 @@ export function ReportsPage() {
   );
 }
 
-function ForecastTable({ rows, labelKey }: { rows: Array<Record<string, string | number>>; labelKey: string }) {
+function ForecastTable({ rows, labelKey, currency }: { rows: Array<Record<string, string | number>>; labelKey: string; currency: string | null }) {
   if (rows.length === 0) return <p className="muted">Nothing to report yet.</p>;
   return <div className="tbl-wrap"><table><thead><tr><th>Item</th><th>Count</th><th>Expected value</th><th>Weighted forecast</th></tr></thead><tbody>
-    {rows.map((row) => <tr key={String(row[labelKey])}><td>{String(row[labelKey] ?? '')}</td><td>{String(row.count)}</td><td>{String(row.expected_value)}</td><td>{String(row.weighted_value)}</td></tr>)}
+    {rows.map((row) => <tr key={String(row[labelKey])}><td>{String(row[labelKey] ?? '')}</td><td>{String(row.count)}</td><td>{formatMoney(currency, row.expected_value)}</td><td>{formatMoney(currency, row.weighted_value)}</td></tr>)}
   </tbody></table></div>;
 }
 
-function CountTable({ rows, labelKey, extraKey }: { rows: Array<Record<string, string | number>>; labelKey: string; extraKey?: string }) {
+function CountTable({ rows, labelKey, extraKey, money, currency }: { rows: Array<Record<string, string | number>>; labelKey: string; extraKey?: string; money?: boolean; currency?: string | null }) {
   if (rows.length === 0) return <p className="muted">Nothing to report yet.</p>;
   return <div className="tbl-wrap"><table><thead><tr><th>Item</th><th>Count</th>{extraKey ? <th>Value</th> : null}</tr></thead><tbody>
-    {rows.map((row) => <tr key={String(row[labelKey])}><td>{String(row[labelKey] ?? '')}</td><td>{String(row.count ?? '')}</td>{extraKey ? <td>{String(row[extraKey] ?? '')}</td> : null}</tr>)}
+    {rows.map((row) => <tr key={String(row[labelKey])}><td>{String(row[labelKey] ?? '')}</td><td>{String(row.count ?? '')}</td>{extraKey ? <td>{money ? formatMoney(currency, row[extraKey]) : String(row[extraKey] ?? '')}</td> : null}</tr>)}
   </tbody></table></div>;
 }

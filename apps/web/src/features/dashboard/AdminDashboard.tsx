@@ -2,7 +2,7 @@ import { ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgeDollarSign, ClipboardCheck, Inbox, Target } from 'lucide-react';
 import { useFetch } from '../../hooks/useFetch';
-import { formatMoney } from '../../lib/money';
+import { CURRENCY_CONFIG, formatMoney } from '../../lib/money';
 import { recordPath } from '../crm/NotificationCenter';
 
 type MonthSales = { period: string; value: string; deals: number; unpriced: number };
@@ -118,11 +118,12 @@ function moneyTrend(currency: string | null, current: string, previous: string) 
 }
 
 function axisMoney(currency: string | null, value: number) {
-  if (currency !== 'INR') return formatMoney(currency, value);
+  const code = currency && /^[A-Z]{3}$/.test(currency) && currency !== 'AED' ? currency : CURRENCY_CONFIG.code;
+  if (code !== CURRENCY_CONFIG.code) return formatMoney(code, value);
   const abs = Math.abs(value);
   if (abs >= 10000000) return `₹${(value / 10000000).toLocaleString('en-IN', { maximumFractionDigits: 1 })} Cr`;
   if (abs >= 100000) return `₹${(value / 100000).toLocaleString('en-IN', { maximumFractionDigits: 1 })} L`;
-  return formatMoney('INR', value);
+  return formatMoney(CURRENCY_CONFIG.code, value);
 }
 
 function insightText(business: Business) {
@@ -335,7 +336,7 @@ export function AdminDashboard() {
               <p className="small muted">Not included above: {business.sales.otherCurrencies.map((row) => `${formatMoney(row.currencyCode, row.value)}`).join(', ')}. Those amounts stay in the currency they were saved in.</p>
             ) : null}
             {insightText(business) ? <p className="bp-insight">{insightText(business)}</p> : null}
-            {!currency ? <p className="small muted">Organization currency is not set, so amounts have no symbol. Choose INR under organization settings to show ₹. Saved amounts are not converted.</p> : null}
+            {!currency ? <p className="small muted">Organization currency is not set, so these amounts are shown in INR. Saved amounts are not converted.</p> : null}
             <details className="bp-def">
               <summary>How sales are counted</summary>
               <p>{business.definition}</p>

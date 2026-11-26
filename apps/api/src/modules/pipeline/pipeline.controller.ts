@@ -158,7 +158,7 @@ export async function complaintStatus(req: Request, res: Response, next: NextFun
 export async function products(req: Request, res: Response, next: NextFunction) {
   try {
     const result = await listProducts(req.query as Record<string, string | undefined>);
-    sendPaginated(res, result.items, { page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages }, 'Products retrieved');
+    sendPaginated(res, result.items, { page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages, currencyCode: result.currencyCode }, 'Products retrieved');
   } catch (error) { next(error); }
 }
 export async function createProductHandler(req: Request, res: Response, next: NextFunction) {
