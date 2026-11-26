@@ -80,6 +80,7 @@ export function CrmShell() {
     <div className={`crm ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'nav-open' : ''}`}>
       <aside className="crm-side" aria-label="Main navigation">
         <div className="crm-brand"><img className="crm-mark" src="/swayam-logo.png" alt="" /><div className="nav-text">{APP_NAME}<small>WORKSPACE</small></div></div>
+        <nav className="crm-nav">
         {GROUPS.map((group) => {
           const items = group.items.filter((item) => !item.permission || can(user, item.permission));
           if (items.length === 0) return null;
@@ -106,10 +107,11 @@ export function CrmShell() {
             ))}
           </div>
         ) : null}
+        </nav>
         <div className="crm-foot nav-text">Signed in</div>
       </aside>
       <button className="crm-backdrop" type="button" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />
-      <div>
+      <div className="crm-main">
         <header className="crm-top">
           <button className="crm-icon mobile-only" type="button" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}>
             <Menu size={18} />
