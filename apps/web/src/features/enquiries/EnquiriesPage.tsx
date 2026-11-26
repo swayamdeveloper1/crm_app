@@ -16,8 +16,8 @@ export function EnquiriesPage() {
   const [sourceId, setSourceId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [ownerId, setOwnerId] = useState('');
-  const [receivedFrom, setReceivedFrom] = useState('');
-  const [receivedTo, setReceivedTo] = useState('');
+  const [receivedFrom, setReceivedFrom] = useState(searchParams.get('receivedFrom') ?? '');
+  const [receivedTo, setReceivedTo] = useState(searchParams.get('receivedTo') ?? '');
   const [owners, setOwners] = useState<OwnerChoice[]>([]);
   const [sources, setSources] = useState<Reference[]>([]);
   const [categories, setCategories] = useState<Reference[]>([]);

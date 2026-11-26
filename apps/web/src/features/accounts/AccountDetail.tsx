@@ -10,6 +10,7 @@ import { Enquiry } from '../enquiries/types';
 import { ActivityHistory } from '../pipeline/ActivityHistory';
 import { DocumentsPanel } from '../documents/DocumentsPanel';
 import { ListPager } from '../pipeline/ListPager';
+import { formatMoney } from '../../lib/money';
 
 const NEXT: Record<string, string | undefined> = { PROSPECT: 'QUALIFIED', QUALIFIED: 'CUSTOMER' };
 const ROLE_LABEL = Object.fromEntries(BUYING_ROLES.map((role) => [role.value, role.label]));
@@ -245,7 +246,7 @@ export function AccountDetail() {
             <td className="b">{row.quotationNo}</td>
             <td>{row.revision}</td>
             <td>{row.status}</td>
-            <td>{row.grandTotal} {row.currencyCode}</td>
+            <td>{formatMoney(row.currencyCode, row.grandTotal)}</td>
             <td><Link to={`/dashboard/quotations/${row.id}`}>Open</Link></td>
           </tr>
         )}

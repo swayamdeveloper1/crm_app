@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { apiFile, apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
+import { formatMoney } from '../../lib/money';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
 import { ActivityHistory, FollowUpList } from './ActivityHistory';
@@ -203,7 +204,7 @@ export function OpportunitiesPage() {
                     <p className="b">{row.opportunityNo}</p>
                     <p>{row.title}</p>
                     <p className="small muted">{row.accountName} · {row.ownerName}</p>
-                    <p className="small">{row.expectedValue ? `${row.expectedValue} ${row.currencyCode ?? ''}` : 'No value'}</p>
+                    <p className="small">{row.expectedValue ? formatMoney(row.currencyCode, row.expectedValue) : 'No value'}</p>
                     {row.closedAt ? <p className="small muted">Closed {new Date(row.closedAt).toLocaleDateString()}</p> : null}
                   </Link>
                 ))}
@@ -338,7 +339,7 @@ export function OpportunityDetail() {
       <section className="crm-card">
         <dl className="dl">
           <dt>Account</dt><dd><Link to={`/dashboard/accounts/${row.accountId}`}>{row.accountName}</Link></dd>
-          <dt>Value</dt><dd>{row.expectedValue ? `${row.expectedValue} ${row.currencyCode ?? ''}` : 'None'}</dd>
+          <dt>Value</dt><dd>{row.expectedValue ? formatMoney(row.currencyCode, row.expectedValue) : 'None'}</dd>
           <dt>Probability</dt><dd>{row.probability}%</dd>
           <dt>Expected close</dt><dd>{row.expectedCloseDate ?? 'None'}</dd>
           <dt>Owner</dt><dd>{row.ownerName}</dd>
@@ -348,7 +349,7 @@ export function OpportunityDetail() {
           {row.competitorName ? <><dt>Competitor</dt><dd>{row.competitorName}</dd></> : null}
           {row.closureNote ? <><dt>Closure note</dt><dd>{row.closureNote}</dd></> : null}
           {row.wonExceptionReason ? <><dt>Won without quotation</dt><dd>{row.wonExceptionReason}</dd></> : null}
-          {row.acceptedQuotation ? <><dt>Accepted quotation</dt><dd>{row.acceptedQuotation.quotationNo} · {row.acceptedQuotation.grandTotal} {row.acceptedQuotation.currencyCode}</dd></> : null}
+          {row.acceptedQuotation ? <><dt>Accepted quotation</dt><dd>{row.acceptedQuotation.quotationNo} · {formatMoney(row.acceptedQuotation.currencyCode, row.acceptedQuotation.grandTotal)}</dd></> : null}
           {row.projectId ? <><dt>Delivery project</dt><dd>{row.projectCode ? `${row.projectCode} · ` : ''}{row.projectName ?? 'Linked'}{row.projectOwnerName ? ` · ${row.projectOwnerName}` : ''}</dd></> : null}
         </dl>
         {row.description ? <p style={{ marginTop: 12 }}>{row.description}</p> : null}
@@ -470,7 +471,7 @@ export function QuotationsPage() {
       {rows && rows.length === 0 ? <div className="crm-card empty"><p className="b">Nothing here yet</p><p>Records you are allowed to see will be listed here.</p></div> : null}
       {rows && rows.length > 0 ? (
         <div className="tbl-wrap"><table><thead><tr><th>Number</th><th>Revision</th><th>Account</th><th>Status</th><th>Total</th></tr></thead><tbody>
-          {rows.map((row) => <tr key={row.id}><td><Link to={`/dashboard/quotations/${row.id}`}>{row.quotationNo}</Link></td><td>{row.revision}</td><td>{row.accountName}</td><td>{row.status}</td><td>{row.grandTotal} {row.currencyCode}</td></tr>)}
+          {rows.map((row) => <tr key={row.id}><td><Link to={`/dashboard/quotations/${row.id}`}>{row.quotationNo}</Link></td><td>{row.revision}</td><td>{row.accountName}</td><td>{row.status}</td><td>{formatMoney(row.currencyCode, row.grandTotal)}</td></tr>)}
         </tbody></table></div>
       ) : null}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
@@ -626,7 +627,7 @@ export function QuotationDetail() {
         <table><thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Discount</th><th>Total</th></tr></thead><tbody>
           {row.lines.map((line) => <tr key={line.line_no}><td>{line.description}</td><td>{line.quantity}</td><td>{line.rate}</td><td>{line.discount_pct}%</td><td>{line.line_total}</td></tr>)}
         </tbody></table>
-        <p style={{ marginTop: 12 }}>Subtotal {row.subtotal} · Discount {row.discountTotal} · Tax {row.taxTotal} · Total {row.grandTotal} {row.currencyCode}</p>
+        <p style={{ marginTop: 12 }}>Subtotal {formatMoney(row.currencyCode, row.subtotal)} · Discount {formatMoney(row.currencyCode, row.discountTotal)} · Tax {formatMoney(row.currencyCode, row.taxTotal)} · Total {formatMoney(row.currencyCode, row.grandTotal)}</p>
       </section>
       <section className="crm-card" style={{ marginTop: 16 }}>
         <h3>Workflow</h3>

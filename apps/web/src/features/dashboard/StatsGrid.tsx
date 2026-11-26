@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useFetch } from '../../hooks/useFetch';
+import { formatMoney } from '../../lib/money';
 
 type ActivityRow = { subject: string; occurredAt: string; typeLabel: string };
 type FollowUp = { title: string; dueAt: string };
@@ -64,8 +65,7 @@ function CountUp({ value }: { value: number }) {
 }
 
 function money(currency: string | null | undefined, value: string | null | undefined) {
-  const amount = Number(value ?? 0);
-  return `${currency || ''} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim();
+  return formatMoney(currency, value);
 }
 
 export function StatsGrid() {

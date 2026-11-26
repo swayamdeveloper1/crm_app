@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
 import { Enquiry, NEXT_STATUS, Reference } from './types';
 import { ActivityHistory, FollowUpList } from '../pipeline/ActivityHistory';
+import { formatMoney } from '../../lib/money';
 
 export function EnquiryDetail() {
   const { id = '' } = useParams();
@@ -78,7 +79,7 @@ export function EnquiryDetail() {
         <p>Requested response: {enquiry.requestedResponseDate ?? 'None'}</p>
         <p>Next follow-up: {enquiry.nextFollowUpAt ? new Date(enquiry.nextFollowUpAt).toLocaleString() : enquiry.nextActionWaivedReason ?? 'None'}</p>
         <p>Close reason: {enquiry.closeReasonLabel ?? 'None'}</p>
-        <p>Expected value: {enquiry.expectedValue ? `${enquiry.expectedValue} ${enquiry.currencyCode ?? ''}` : 'None'}</p>
+        <p>Expected value: {enquiry.expectedValue ? formatMoney(enquiry.currencyCode, enquiry.expectedValue) : 'None'}</p>
         <h3>Requirement</h3>
         <p>{enquiry.requirement}</p>
         {enquiry.productInterest ? <p>Interest: {enquiry.productInterest}</p> : null}

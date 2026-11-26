@@ -7,10 +7,11 @@ import { getStats } from './dashboard.service';
 
 export async function getExecutiveController(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const preset = typeof req.query.preset === 'string' ? req.query.preset : '30d';
+    const preset = typeof req.query.preset === 'string' ? req.query.preset : 'financial_year';
     const from = typeof req.query.from === 'string' ? req.query.from : null;
     const to = typeof req.query.to === 'string' ? req.query.to : null;
-    const data = await getExecutive({ id: req.user!.id, teamId: req.user!.teamId }, req.user?.permissions ?? [], { preset, from, to });
+    const year = typeof req.query.year === 'string' ? req.query.year : null;
+    const data = await getExecutive({ id: req.user!.id, teamId: req.user!.teamId }, req.user?.permissions ?? [], { preset, from, to, year });
     sendSuccess(res, data, 'Executive dashboard');
   } catch (err) {
     next(err);

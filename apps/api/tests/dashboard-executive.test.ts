@@ -8,7 +8,7 @@ import './dbGuard';
 import app from '../src/app';
 import { pool } from '../src/config/database';
 import { resetMemoryRateLimitStore } from '../src/middleware/rateLimit';
-import { addDays, daysInclusive, isIsoDate, monthsBetween, resolvePreset } from '../src/modules/dashboard/dashboard.executive';
+import { addDays, daysInclusive, financialYearMonths, financialYearStart, isIsoDate, monthsBetween, parseFinancialYear, resolvePreset } from '../src/modules/dashboard/dashboard.executive';
 
 const createdAccounts: string[] = [];
 
@@ -52,6 +52,14 @@ test('date ranges stay inside the requested calendar', () => {
   assert.deepEqual(lastMonth, { from: '2026-02-01', to: '2026-02-28', previousFrom: '2026-01-04', previousTo: '2026-01-31' });
   assert.equal(addDays('2026-01-31', 1), '2026-02-01');
   assert.throws(() => resolvePreset('custom', '2026-03-15', '2026-05-02', '2026-05-01'), /valid date range/);
+  assert.equal(financialYearStart('2026-11-26'), 2026);
+  assert.equal(financialYearStart('2026-03-31'), 2025);
+  assert.equal(financialYearStart('2026-04-01'), 2026);
+  assert.deepEqual(financialYearMonths(2026), ['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03']);
+  assert.deepEqual(resolvePreset('financial_year', '2026-11-26', null, null), { from: '2026-04-01', to: '2027-03-31', previousFrom: '2025-04-01', previousTo: '2026-03-31' });
+  assert.equal(parseFinancialYear('2024', '2026-11-26'), 2024);
+  assert.throws(() => parseFinancialYear('1999', '2026-11-26'), /financial year/);
+  assert.throws(() => parseFinancialYear('2027', '2026-11-26'), /financial year/);
 });
 
 test('admin executive figures match the database and stay inside each role scope', { skip: fs.existsSync(path.resolve(__dirname, '../.dev-credentials.json')) ? false : 'local development credentials are not present' }, async () => {
@@ -112,6 +120,32 @@ test('admin executive figures match the database and stay inside each role scope
     assert.equal(data.sales.won, closed.rows[0].won);
     assert.equal(data.sales.lost, closed.rows[0].lost);
     assert.equal(Number(data.sales.wonExpectedValue), Number(closed.rows[0].won_value));
+
+    const performance = await request(port, 'GET', '/api/dashboard/executive?preset=financial_year', undefined, admin);
+    assert.equal(performance.status, 200, performance.json.message);
+    const business = performance.json.data.business;
+    assert.equal(business.sales.months.length, 12);
+    assert.equal(business.financialYear.from.endsWith('-04-01'), true);
+    assert.equal(business.financialYear.to.endsWith('-03-31'), true);
+    const booked = await pool.query<{ period: string; value: string }>(
+      `SELECT to_char(closed_at AT TIME ZONE (SELECT timezone FROM organization_profile LIMIT 1), 'YYYY-MM') AS period,
+              COALESCE(SUM(expected_value) FILTER (WHERE currency_code = (SELECT currency_code FROM organization_profile LIMIT 1)), 0)::text AS value
+       FROM opportunities
+       WHERE status = 'WON'
+         AND closed_at >= ($1::timestamp AT TIME ZONE (SELECT timezone FROM organization_profile LIMIT 1))
+         AND closed_at < (($2::date + 1)::timestamp AT TIME ZONE (SELECT timezone FROM organization_profile LIMIT 1))
+       GROUP BY 1`,
+      [business.financialYear.from, business.financialYear.to]
+    );
+    const bookedByMonth = new Map(booked.rows.map((row) => [row.period, Number(row.value)]));
+    for (const month of business.sales.months) {
+      assert.equal(Number(month.value), bookedByMonth.get(month.period) ?? 0);
+    }
+    assert.equal(business.moneyReceived, null);
+    const openNow = await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM opportunities WHERE status = 'OPEN'`);
+    assert.equal(business.activeOpportunities.count, openNow.rows[0].n);
+    const waiting = await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM quotations WHERE status = 'SUBMITTED'`);
+    assert.equal(business.pendingApprovals, waiting.rows[0].n);
 
     const beforeExecutive = await request(port, 'GET', '/api/dashboard/executive?preset=this_year', undefined, executive);
     const beforeService = await request(port, 'GET', '/api/dashboard/executive?preset=this_year', undefined, service);

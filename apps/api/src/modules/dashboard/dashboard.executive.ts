@@ -7,14 +7,16 @@ import { serviceReport } from '../pipeline/pipeline.service';
 
 type Actor = { id: string; teamId: string | null };
 
-const PRESETS = ['today', '7d', '30d', '90d', 'this_month', 'last_month', 'this_year', 'custom'] as const;
+const PRESETS = ['today', '7d', '30d', '90d', 'this_month', 'last_month', 'this_year', 'financial_year', 'custom'] as const;
 type Preset = (typeof PRESETS)[number];
 const MAX_DAYS = 1827;
 
 const OPEN_ENQUIRY = `e.status IN ('NEW','ASSIGNED','CONTACTED','QUALIFIED')`;
 const OPEN_TASK = `k.status IN ('OPEN','IN_PROGRESS')`;
 
-export type ExecutiveQuery = { preset?: string | null; from?: string | null; to?: string | null };
+export type ExecutiveQuery = { preset?: string | null; from?: string | null; to?: string | null; year?: string | null };
+
+export const SALES_BOOKED_DEFINITION = 'Sales booked are opportunities marked won. The month is the close date in the organization timezone. The amount is the opportunity expected value stored in the organization currency. Open deals, lost deals, and won deals with no amount are excluded. Quotation totals are not included. Collected payments are not recorded in this CRM.';
 
 function isPreset(value: string): value is Preset {
   return (PRESETS as readonly string[]).includes(value);
@@ -78,7 +80,50 @@ function previousWindow(from: string, to: string) {
   return { previousFrom: addDays(previousTo, -(span - 1)), previousTo };
 }
 
-export function resolvePreset(preset: Preset, today: string, from: string | null, to: string | null) {
+export function financialYearStart(today: string): number {
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+  return month >= 4 ? year : year - 1;
+}
+
+export function financialYearBounds(startYear: number) {
+  return { from: `${startYear}-04-01`, to: `${startYear + 1}-03-31` };
+}
+
+export function financialYearMonths(startYear: number): string[] {
+  const months: string[] = [];
+  for (let offset = 0; offset < 12; offset += 1) {
+    const month = ((3 + offset) % 12) + 1;
+    const year = month >= 4 ? startYear : startYear + 1;
+    months.push(`${year}-${String(month).padStart(2, '0')}`);
+  }
+  return months;
+}
+
+export function parseFinancialYear(value: string | null, today: string): number {
+  const current = financialYearStart(today);
+  if (!value) return current;
+  if (!/^\d{4}$/.test(value)) throw new AppError('Choose a valid financial year', 400);
+  const year = Number(value);
+  if (year < 2000 || year > current) throw new AppError('Choose a valid financial year', 400);
+  return year;
+}
+
+function calendarMonth(period: string) {
+  const year = Number(period.slice(0, 4));
+  const month = Number(period.slice(5, 7));
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { from: `${period}-01`, to: iso(year, month, last) };
+}
+
+function shiftMonth(period: string, delta: number) {
+  const year = Number(period.slice(0, 4));
+  const month = Number(period.slice(5, 7));
+  const next = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function resolvePreset(preset: Preset, today: string, from: string | null, to: string | null, year: string | null = null) {
   if (preset === 'custom') {
     if (!from || !to || !isIsoDate(from) || !isIsoDate(to) || from > to) throw new AppError('Enter a valid date range', 400);
     if (daysInclusive(from, to) > MAX_DAYS) throw new AppError('Choose a date range of five years or less', 400);
@@ -105,6 +150,12 @@ export function resolvePreset(preset: Preset, today: string, from: string | null
     const end = addDays(monthStart(today), -1);
     const start = monthStart(end);
     return { from: start, to: end, ...previousWindow(start, end) };
+  }
+  if (preset === 'financial_year') {
+    const startYear = parseFinancialYear(year, today);
+    const bounds = financialYearBounds(startYear);
+    const previous = financialYearBounds(startYear - 1);
+    return { from: bounds.from, to: bounds.to, previousFrom: previous.from, previousTo: previous.to };
   }
   const start = `${today.slice(0, 4)}-01-01`;
   return { from: start, to: today, ...previousWindow(start, today) };
@@ -148,8 +199,239 @@ function fillMonths(months: string[], rows: Array<{ period: string; n: number }>
   return months.map((period) => found.get(period) ?? 0);
 }
 
+type MonthSales = { period: string; value: string; deals: number; unpriced: number };
+
+async function salesByMonth(scope: PermissionScope, actor: Actor, from: string, to: string, timezone: string, currencyCode: string | null) {
+  const params: unknown[] = [];
+  const where = scopeClause(scope, actor, params, 'o');
+  const window = zonePeriod('o.closed_at', params, from, to, timezone);
+  params.push(timezone, currencyCode);
+  const zoneParam = params.length - 1;
+  const currencyParam = params.length;
+  const rows = await query<{ period: string; value: string; deals: number; unpriced: number }>(
+    `SELECT to_char(o.closed_at AT TIME ZONE $${zoneParam}, 'YYYY-MM') AS period,
+            COALESCE(SUM(o.expected_value) FILTER (WHERE $${currencyParam}::text IS NOT NULL AND o.currency_code = $${currencyParam} AND o.expected_value IS NOT NULL), 0)::text AS value,
+            COUNT(*) FILTER (WHERE $${currencyParam}::text IS NOT NULL AND o.currency_code = $${currencyParam} AND o.expected_value IS NOT NULL)::int AS deals,
+            COUNT(*) FILTER (WHERE o.expected_value IS NULL)::int AS unpriced
+     FROM opportunities o
+     WHERE o.status = 'WON' AND ${where} AND ${window}
+     GROUP BY 1`,
+    params
+  );
+  return rows.rows;
+}
+
+function fillSales(months: string[], rows: MonthSales[]): MonthSales[] {
+  const found = new Map(rows.map((row) => [row.period, row]));
+  return months.map((period) => found.get(period) ?? { period, value: '0.00', deals: 0, unpriced: 0 });
+}
+
+async function getBusiness(actor: Actor, permissions: PermissionGrant[], timezone: string, today: string, startYear: number, currencyCode: string | null) {
+  const opportunityScope = bestScope(permissions, 'opportunities.read');
+  const enquiryScope = bestScope(permissions, 'enquiries.read');
+  const quotationScope = bestScope(permissions, 'quotations.read');
+  const taskScope = bestScope(permissions, 'tasks.read');
+  const bounds = financialYearBounds(startYear);
+  const currentPeriod = today.slice(0, 7);
+  const previousPeriod = shiftMonth(currentPeriod, -1);
+  const currentBounds = calendarMonth(currentPeriod);
+  const previousBounds = calendarMonth(previousPeriod);
+  const elapsed = financialYearMonths(startYear).filter((period) => period <= currentPeriod);
+
+  const monthly = async () => {
+    if (!readable(opportunityScope)) return null;
+    const [yearRows, recentRows, other] = await Promise.all([
+      salesByMonth(opportunityScope, actor, bounds.from, bounds.to, timezone, currencyCode),
+      salesByMonth(opportunityScope, actor, previousBounds.from, currentBounds.to, timezone, currencyCode),
+      (async () => {
+        const params: unknown[] = [];
+        const where = scopeClause(opportunityScope, actor, params, 'o');
+        const window = zonePeriod('o.closed_at', params, bounds.from, bounds.to, timezone);
+        params.push(currencyCode);
+        const currencyParam = params.length;
+        const result = await query<{ currency_code: string; value: string }>(
+          `SELECT o.currency_code, COALESCE(SUM(o.expected_value), 0)::text AS value
+           FROM opportunities o
+           WHERE o.status = 'WON' AND o.expected_value IS NOT NULL AND o.currency_code IS NOT NULL
+             AND ($${currencyParam}::text IS NULL OR o.currency_code <> $${currencyParam})
+             AND ${where} AND ${window}
+           GROUP BY o.currency_code
+           ORDER BY o.currency_code`,
+          params
+        );
+        return result.rows;
+      })()
+    ]);
+    const months = fillSales(financialYearMonths(startYear), yearRows);
+    const recent = new Map(recentRows.map((row) => [row.period, row]));
+    const current = recent.get(currentPeriod) ?? { period: currentPeriod, value: '0.00', deals: 0, unpriced: 0 };
+    const previous = recent.get(previousPeriod) ?? { period: previousPeriod, value: '0.00', deals: 0, unpriced: 0 };
+    const yearTotal = months.reduce((sum, month) => sum + Number(month.value), 0);
+    const zeroMonths = months.filter((month) => Number(month.value) === 0).length;
+    let trailingZeroMonths = 0;
+    for (let index = elapsed.length - 1; index >= 0; index -= 1) {
+      const month = months.find((item) => item.period === elapsed[index]);
+      if (!month || Number(month.value) !== 0) break;
+      trailingZeroMonths += 1;
+    }
+    return {
+      months,
+      currencyCode,
+      otherCurrencies: other.map((row) => ({ currencyCode: row.currency_code, value: row.value })),
+      current,
+      previous,
+      yearTotal: yearTotal.toFixed(2),
+      zeroMonths,
+      trailingZeroMonths,
+      unpricedWins: months.reduce((sum, month) => sum + Number(month.unpriced), 0)
+    };
+  };
+
+  const enquiries = async () => {
+    if (!readable(enquiryScope)) return null;
+    const params: unknown[] = [];
+    const where = scopeClause(enquiryScope, actor, params, 'e');
+    const year = datePeriod('e.received_date', params, bounds.from, bounds.to);
+    const current = datePeriod('e.received_date', params, currentBounds.from, currentBounds.to);
+    const previous = datePeriod('e.received_date', params, previousBounds.from, previousBounds.to);
+    const result = await query<{ received: number; fresh: number; contacted: number; converted: number; lost: number; current: number; previous: number }>(
+      `SELECT COUNT(*) FILTER (WHERE ${year})::int AS received,
+              COUNT(*) FILTER (WHERE ${year} AND e.status IN ('NEW','ASSIGNED'))::int AS fresh,
+              COUNT(*) FILTER (WHERE ${year} AND e.status IN ('CONTACTED','QUALIFIED'))::int AS contacted,
+              COUNT(*) FILTER (WHERE ${year} AND e.status = 'CONVERTED')::int AS converted,
+              COUNT(*) FILTER (WHERE ${year} AND e.status IN ('NOT_QUALIFIED','CLOSED'))::int AS lost,
+              COUNT(*) FILTER (WHERE ${current})::int AS current,
+              COUNT(*) FILTER (WHERE ${previous})::int AS previous
+       FROM enquiries e WHERE ${where}`,
+      params
+    );
+    const row = result.rows[0];
+    const received = Number(row.received);
+    return {
+      received,
+      fresh: Number(row.fresh),
+      contacted: Number(row.contacted),
+      converted: Number(row.converted),
+      lost: Number(row.lost),
+      conversionPercent: received === 0 ? null : Math.round((Number(row.converted) / received) * 1000) / 10,
+      currentMonth: Number(row.current),
+      previousMonth: Number(row.previous)
+    };
+  };
+
+  const pipeline = async () => {
+    if (!readable(opportunityScope)) return null;
+    const params: unknown[] = [];
+    const where = scopeClause(opportunityScope, actor, params, 'o');
+    const closed = zonePeriod('o.closed_at', params, bounds.from, bounds.to, timezone);
+    params.push(currencyCode);
+    const currencyParam = params.length;
+    const openStage = `s.is_terminal = FALSE AND o.status = 'OPEN'`;
+    const wonStage = `s.code = 'WON' AND o.status = 'WON' AND ${closed}`;
+    const lostStage = `s.code = 'LOST' AND o.status = 'LOST' AND ${closed}`;
+    const counted = `(${openStage} OR ${wonStage} OR ${lostStage})`;
+    const result = await query<{ code: string; label: string; count: number; value: string }>(
+      `SELECT s.code, s.label,
+              COUNT(o.id) FILTER (WHERE ${counted})::int AS count,
+              COALESCE(SUM(o.expected_value) FILTER (WHERE ${counted} AND $${currencyParam}::text IS NOT NULL AND o.currency_code = $${currencyParam}), 0)::text AS value
+       FROM opportunity_stages s
+       LEFT JOIN opportunities o ON o.stage_id = s.id AND ${where}
+       WHERE s.is_active = TRUE
+       GROUP BY s.code, s.label, s.sequence, s.is_terminal
+       ORDER BY s.sequence`,
+      params
+    );
+    const stages = result.rows.map((row) => ({ code: row.code, label: row.label, count: Number(row.count), value: row.value }));
+    const won = stages.find((stage) => stage.code === 'WON');
+    const openValue = stages.filter((stage) => stage.code !== 'WON' && stage.code !== 'LOST').reduce((sum, stage) => sum + Number(stage.value), 0);
+    return { stages, wonValue: won?.value ?? '0.00', openValue: openValue.toFixed(2) };
+  };
+
+  const snapshots = async () => {
+    const open = async () => {
+      if (!readable(opportunityScope)) return null;
+      const params: unknown[] = [];
+      const where = scopeClause(opportunityScope, actor, params, 'o');
+      params.push(currencyCode);
+      const currencyParam = params.length;
+      const result = await query<{ count: number; value: string }>(
+        `SELECT COUNT(*)::int AS count,
+                COALESCE(SUM(o.expected_value) FILTER (WHERE $${currencyParam}::text IS NOT NULL AND o.currency_code = $${currencyParam}), 0)::text AS value
+         FROM opportunities o WHERE o.status = 'OPEN' AND ${where}`,
+        params
+      );
+      return { count: Number(result.rows[0].count), value: result.rows[0].value };
+    };
+    const approvals = async () => {
+      if (!readable(quotationScope)) return null;
+      const params: unknown[] = [];
+      const where = scopeClause(quotationScope, actor, params, 'q');
+      const result = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM quotations q WHERE q.status = 'SUBMITTED' AND ${where}`, params);
+      return Number(result.rows[0].n);
+    };
+    const follows = async () => {
+      if (!readable(taskScope)) return null;
+      const params: unknown[] = [];
+      const where = scopeClause(taskScope, actor, params, 'k');
+      const result = await query<{ n: number }>(
+        `SELECT COUNT(*)::int AS n FROM tasks k
+         WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP AND ${where}`,
+        params
+      );
+      return Number(result.rows[0].n);
+    };
+    const [active, pendingApprovals, overdueFollowUps] = await Promise.all([open(), approvals(), follows()]);
+    return { active, pendingApprovals, overdueFollowUps };
+  };
+
+  const years = async () => {
+    if (!readable(opportunityScope)) return [startYear];
+    const params: unknown[] = [timezone];
+    const where = scopeClause(opportunityScope, actor, params, 'o');
+    const result = await query<{ start_year: number }>(
+      `SELECT DISTINCT CASE
+         WHEN EXTRACT(MONTH FROM (o.closed_at AT TIME ZONE $1)) >= 4 THEN EXTRACT(YEAR FROM (o.closed_at AT TIME ZONE $1))::int
+         ELSE EXTRACT(YEAR FROM (o.closed_at AT TIME ZONE $1))::int - 1
+       END AS start_year
+       FROM opportunities o
+       WHERE o.status = 'WON' AND o.closed_at IS NOT NULL AND ${where}`,
+      params
+    );
+    const current = financialYearStart(today);
+    const found = result.rows.map((row) => Number(row.start_year)).filter((year) => year >= 2000 && year <= current);
+    return [...new Set([current, startYear, ...found])].sort((left, right) => right - left);
+  };
+
+  const [sales, enquiryFunnel, pipelineRows, counts, yearOptions] = await Promise.all([monthly(), enquiries(), pipeline(), snapshots(), years()]);
+  const viewingCurrent = startYear === financialYearStart(today);
+  return {
+    definition: SALES_BOOKED_DEFINITION,
+    moneyReceived: null,
+    currencyCode,
+    financialYear: { startYear, ...bounds, label: `April ${startYear} – March ${startYear + 1}`, years: yearOptions },
+    currentMonth: currentPeriod,
+    previousMonth: previousPeriod,
+    sales,
+    enquiries: enquiryFunnel,
+    pipeline: pipelineRows,
+    activeOpportunities: counts.active,
+    pendingApprovals: counts.pendingApprovals,
+    overdueFollowUps: counts.overdueFollowUps,
+    insight: sales ? {
+      mode: viewingCurrent ? 'current_month' as const : 'closed_year' as const,
+      currentValue: sales.current.value,
+      previousValue: sales.previous.value,
+      yearTotal: sales.yearTotal,
+      zeroMonths: sales.zeroMonths,
+      trailingZeroMonths: sales.trailingZeroMonths,
+      unpricedWins: sales.unpricedWins,
+      otherCurrencies: sales.otherCurrencies
+    } : null
+  };
+}
+
 export async function getExecutive(actor: Actor, permissions: PermissionGrant[], input: ExecutiveQuery) {
-  const requested = input.preset || '30d';
+  const requested = input.preset || 'financial_year';
   if (!isPreset(requested)) throw new AppError('Choose a valid date range', 400);
   const clock = await query<{ timezone: string; today: string; currency_code: string }>(
     `SELECT timezone, to_char((CURRENT_TIMESTAMP AT TIME ZONE timezone)::date, 'YYYY-MM-DD') AS today, currency_code
@@ -157,7 +439,7 @@ export async function getExecutive(actor: Actor, permissions: PermissionGrant[],
   );
   const timezone = clock.rows[0]?.timezone ?? 'UTC';
   const today = clock.rows[0]?.today ?? new Date().toISOString().slice(0, 10);
-  const range = resolvePreset(requested, today, input.from ?? null, input.to ?? null);
+  const range = resolvePreset(requested, today, input.from ?? null, input.to ?? null, input.year ?? null);
   const months = monthsBetween(range.from, range.to);
   const accountScope = bestScope(permissions, 'accounts.read');
   const contactScope = bestScope(permissions, 'contacts.read');
@@ -452,30 +734,35 @@ export async function getExecutive(actor: Actor, permissions: PermissionGrant[],
       for (const row of result.rows) {
         items.push({
           id: `visit-${row.id}`, kind: 'Upcoming visit', title: `${row.visit_type} visit`, detail: row.account_name,
-          at: row.planned_at, entityType: 'visit', entityId: row.id, accountId: row.account_id, priority: 4
+          at: row.planned_at, entityType: 'visit', entityId: row.id, accountId: row.account_id, priority: 5
         });
       }
     }
-    if (readable(activityScope)) {
+    if (readable(complaintScope)) {
       const params: unknown[] = [];
-      const where = scopeClause(activityScope, actor, params, 'v');
-      const result = await query<{ id: string; subject: string; occurred_at: string; account_name: string; account_id: string }>(
-        `SELECT v.id, v.subject, v.occurred_at, a.display_name AS account_name, v.account_id
-         FROM activities v JOIN accounts a ON a.id = v.account_id
-         WHERE v.occurred_at >= CURRENT_TIMESTAMP AND ${where}
-         ORDER BY v.occurred_at ASC, v.id ASC LIMIT 4`,
+      const where = scopeClause(complaintScope, actor, params, 'c');
+      const resolutionPause = `COALESCE(c.pause_seconds_at_resolution, c.sla_paused_seconds + CASE WHEN c.status = 'WAITING' AND c.waiting_started_at IS NOT NULL THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - c.waiting_started_at))))::int ELSE 0 END)`;
+      const overdueSql = `c.first_resolved_at IS NULL AND CURRENT_TIMESTAMP >= c.created_at + make_interval(hours => p.resolution_hours) + make_interval(secs => ${resolutionPause})`;
+      const result = await query<{ id: string; complaint_no: string; subject: string; account_name: string; account_id: string; created_at: string; overdue: boolean }>(
+        `SELECT c.id, c.complaint_no, c.subject, a.display_name AS account_name, c.account_id, c.created_at, (${overdueSql}) AS overdue
+         FROM complaints c
+         JOIN accounts a ON a.id = c.account_id
+         JOIN complaint_priorities p ON p.id = c.priority_id
+         WHERE c.status NOT IN ('RESOLVED', 'CLOSURE_REQUESTED', 'CLOSED') AND ${where}
+         ORDER BY (${overdueSql}) DESC, c.created_at ASC, c.id ASC
+         LIMIT 5`,
         params
       );
       for (const row of result.rows) {
         items.push({
-          id: `activity-${row.id}`, kind: 'Scheduled activity', title: row.subject, detail: row.account_name,
-          at: row.occurred_at, entityType: 'activity', entityId: row.id, accountId: row.account_id, priority: 5
+          id: `complaint-${row.id}`, kind: row.overdue ? 'Complaint past its deadline' : 'Open complaint', title: row.subject, detail: `${row.complaint_no} · ${row.account_name}`,
+          at: row.created_at, entityType: 'complaint', entityId: row.id, accountId: row.account_id, priority: row.overdue ? 4 : 6
         });
       }
     }
     return items
       .sort((left, right) => left.priority - right.priority || String(left.at).localeCompare(String(right.at)))
-      .slice(0, 12)
+      .slice(0, 5)
       .map(({ priority: _priority, ...item }) => item);
   };
 
@@ -500,7 +787,7 @@ export async function getExecutive(actor: Actor, permissions: PermissionGrant[],
        LEFT JOIN opportunities o ON o.id = v.opportunity_id
        WHERE ${where} AND ${window}
        ORDER BY v.occurred_at DESC, v.id DESC
-       LIMIT 8`,
+       LIMIT 5`,
       params
     );
     return result.rows.map((row) => ({
@@ -518,11 +805,13 @@ export async function getExecutive(actor: Actor, permissions: PermissionGrant[],
     }));
   };
 
-  const [sales, service, actionItems, activities] = await Promise.all([
+  const businessYear = requested === 'financial_year' ? Number(range.from.slice(0, 4)) : financialYearStart(today);
+  const [sales, service, actionItems, activities, business] = await Promise.all([
     performance(),
     readable(complaintScope) ? serviceReport(complaintScope, actor, { from: range.from, to: range.to }) : Promise.resolve(null),
     actions(),
-    recent()
+    recent(),
+    getBusiness(actor, permissions, timezone, today, businessYear, clock.rows[0]?.currency_code ?? null)
   ]);
 
   const enquirySeries = fillMonths(months, enquiryMonths);
@@ -576,6 +865,7 @@ export async function getExecutive(actor: Actor, permissions: PermissionGrant[],
       averageResolutionHours: Number(service.resolved) === 0 ? null : service.averageResolutionHours
     } : null,
     actions: actionItems,
-    activities
+    activities,
+    business
   };
 }
