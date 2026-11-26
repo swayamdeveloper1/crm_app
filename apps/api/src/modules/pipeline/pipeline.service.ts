@@ -798,11 +798,11 @@ export async function listQuotations(scope: PermissionScope, actor: Actor, filte
   const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
   params.push(pageSize, (page - 1) * pageSize);
   const result = await query(
-    `SELECT q.id, q.quotation_no, q.revision, q.status, q.grand_total::text, q.currency_code, q.account_id, q.opportunity_id, a.display_name AS account_name
+    `SELECT q.id, q.quotation_no, q.revision, q.status, q.grand_total::text, q.currency_code, q.quote_date::text, q.account_id, q.opportunity_id, a.display_name AS account_name
      ${from} ORDER BY q.created_at DESC, q.id ASC LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params
   );
-  const items = result.rows.map((row: any) => ({ id: row.id, quotationNo: row.quotation_no, revision: row.revision, status: row.status, grandTotal: row.grand_total, currencyCode: row.currency_code, accountId: row.account_id, accountName: row.account_name, opportunityId: row.opportunity_id }));
+  const items = result.rows.map((row: any) => ({ id: row.id, quotationNo: row.quotation_no, revision: row.revision, status: row.status, grandTotal: row.grand_total, currencyCode: row.currency_code, quoteDate: row.quote_date, accountId: row.account_id, accountName: row.account_name, opportunityId: row.opportunity_id }));
   return { items, page, pageSize, total, totalPages };
 }
 

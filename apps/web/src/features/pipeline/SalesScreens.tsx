@@ -484,6 +484,7 @@ export function QuotationsPage() {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState({ totalPages: 0, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: '25' });
     if (query.trim()) params.set('q', query.trim());
@@ -503,7 +504,7 @@ export function QuotationsPage() {
       .catch((err: unknown) => { if (!cancelled) setError(messageOf(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [query, status, from, to, page]);
+  }, [query, status, from, to, page, attempt]);
   return (
     <>
       <p className="crumbs">Sales</p>
@@ -519,16 +520,17 @@ export function QuotationsPage() {
         <label>Quote date from<input type="date" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} /></label>
         <label>Quote date to<input type="date" value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} /></label>
       </FilterPanel>
-      {error ? <ErrorState message={error} /> : null}
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
       {loading && !rows ? <LoadingState /> : null}
       {rows && rows.length === 0 ? <EmptyState title="No quotations yet"><p>Quotations you add will be listed here.</p></EmptyState> : null}
       {rows && rows.length > 0 ? (
-        <DataTable caption="Quotations"><thead><tr><th>Number</th><th>Revision</th><th>Account</th><th>Status</th><th>Total</th><th className="col-actions">Actions</th></tr></thead><tbody>
+        <DataTable caption="Quotations"><thead><tr><th>Number</th><th>Revision</th><th>Account</th><th>Quote date</th><th>Status</th><th className="num">Total</th><th className="col-actions">Actions</th></tr></thead><tbody>
           {rows.map((row) => (
             <tr key={row.id}>
               <td className="b">{row.quotationNo}</td>
               <td>{row.revision}</td>
               <td>{row.accountName}</td>
+              <td>{row.quoteDate ? String(row.quoteDate).slice(0, 10) : '—'}</td>
               <td><StatusBadge value={row.status} /></td>
               <td className="num">{formatMoney(row.currencyCode, row.grandTotal)}</td>
               <td className="col-actions">
@@ -718,9 +720,9 @@ export function QuotationDetail() {
       {notice ? <p role="status">{notice}</p> : null}
       {row.exceedsDiscountPolicy ? <p role="status">A line discount is above the configured limit of {row.discountLimit}%. Approval is still required.</p> : null}
       <section className="crm-card">
-        <table><thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Discount</th><th>Total</th></tr></thead><tbody>
-          {row.lines.map((line) => <tr key={line.line_no}><td>{line.description}</td><td>{line.quantity}</td><td>{formatMoney(row.currencyCode, line.rate)}</td><td>{line.discount_pct}%</td><td>{formatMoney(row.currencyCode, line.line_total)}</td></tr>)}
-        </tbody></table>
+        <DataTable caption="Quotation lines"><thead><tr><th>Description</th><th className="num">Qty</th><th className="num">Rate</th><th className="num">Discount</th><th className="num">Total</th></tr></thead><tbody>
+          {row.lines.map((line) => <tr key={line.line_no}><td>{line.description}</td><td className="num">{line.quantity}</td><td className="num">{formatMoney(row.currencyCode, line.rate)}</td><td className="num">{line.discount_pct}%</td><td className="num">{formatMoney(row.currencyCode, line.line_total)}</td></tr>)}
+        </tbody></DataTable>
         <p style={{ marginTop: 12 }}>Subtotal {formatMoney(row.currencyCode, row.subtotal)} · Discount {formatMoney(row.currencyCode, row.discountTotal)} · Tax {formatMoney(row.currencyCode, row.taxTotal)} · Total {formatMoney(row.currencyCode, row.grandTotal)}</p>
       </section>
       <section className="crm-card" style={{ marginTop: 16 }}>
@@ -761,6 +763,7 @@ export function TasksPage() {
   const [pages, setPages] = useState({ page: 1, totalPages: 0, total: 0 });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: '25' });
     if (mine) params.set('mine', 'true');
@@ -780,7 +783,7 @@ export function TasksPage() {
       .catch((err: unknown) => { if (!cancelled) setError(messageOf(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [mine, status, query, page, overdue]);
+  }, [mine, status, query, page, overdue, attempt]);
   return (
     <>
       <p className="crumbs">Sales</p>
@@ -801,7 +804,7 @@ export function TasksPage() {
           </select>
         </label>
       </FilterPanel>
-      {error ? <ErrorState message={error} /> : null}
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
       {loading && !rows ? <LoadingState /> : null}
       {!error ? <TaskTable rows={rows} canEdit={can(user, 'tasks.write')} /> : null}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />

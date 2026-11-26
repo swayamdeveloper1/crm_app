@@ -8,7 +8,7 @@ import { AccountSelect, OptionSelect } from '../../components/forms/LinkedSelect
 import { DataTable } from '../../components/crm/DataTable';
 import { FilterPanel, SearchBar } from '../../components/crm/FilterPanel';
 import { FormActions, FormSection } from '../../components/crm/FormSection';
-import { EmptyState, ErrorState, LoadingState } from '../../components/crm/ListingState';
+import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
 import { RowActions } from '../../components/crm/RowActions';
 import { StatusBadge } from '../../components/crm/StatusBadge';
 import { formatWhen } from '../../lib/formatWhen';
@@ -46,8 +46,9 @@ type Visit = {
 };
 type Interest = {
   id: string; accountId: string; accountName: string; accountType?: string | null; industry?: string | null;
-  categoryLabel: string; categoryCode: string; subcategoryLabel?: string | null; interestLevel: string;
-  updatedAt: string; recordedBy: string; projectName?: string | null; visitId?: string | null; activityId?: string | null;
+  categoryId: string; categoryLabel: string; categoryCode: string; subcategoryId?: string | null; subcategoryLabel?: string | null; interestLevel: string;
+  projectId?: string | null; opportunityId?: string | null; activityId?: string | null; visitId?: string | null;
+  updatedAt: string; recordedBy: string; projectName?: string | null;
 };
 type Summary = {
   categories: Category[];
@@ -361,10 +362,14 @@ export function ProductInterestPage() {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState({ totalPages: 0, total: 0 });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [subcategoryId, setSubcategoryId] = useState('');
   const [interestLevel, setInterestLevel] = useState('MEDIUM');
+  const [editing, setEditing] = useState<Interest | null>(null);
+  const [saving, setSaving] = useState(false);
   const load = (nextPage = page) => {
     setPage(nextPage);
     apiRequest(`/product-interests?page=${nextPage}&pageSize=25`)
@@ -378,19 +383,56 @@ export function ProductInterestPage() {
   useEffect(() => { load(); }, []);
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
     try {
-      await apiRequest('/product-interests', { method: 'POST', body: JSON.stringify({ accountId, categoryId, subcategoryId: subcategoryId || null, interestLevel }) });
+      await apiRequest(editing ? `/product-interests/${editing.id}` : '/product-interests', {
+        method: editing ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          accountId,
+          categoryId,
+          subcategoryId: subcategoryId || null,
+          interestLevel,
+          projectId: editing?.projectId ?? null,
+          opportunityId: editing?.opportunityId ?? null,
+          activityId: editing?.activityId ?? null,
+          visitId: editing?.visitId ?? null
+        })
+      });
+      setNoticeTone('ok');
+      setNotice(editing ? 'Product interest updated.' : 'Product interest saved.');
+      setEditing(null);
       setAccountId('');
+      setCategoryId('');
+      setSubcategoryId('');
+      setInterestLevel('MEDIUM');
       load();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Interest was not saved'); }
+    } catch (err) {
+      setNoticeTone('bad');
+      setNotice(err instanceof Error ? err.message : 'Interest was not saved');
+    } finally {
+      setSaving(false);
+    }
   };
-  if (error && !data) return <div className="crm-card empty" role="alert">{error}</div>;
+  const beginEdit = (row: Interest) => {
+    setEditing(row);
+    setAccountId(row.accountId);
+    setCategoryId(row.categoryId);
+    setSubcategoryId(row.subcategoryId ?? '');
+    setInterestLevel(row.interestLevel);
+    setNotice('');
+  };
+  if (error && !data) return <><p className="crumbs">Insights</p><div className="crm-head"><div><h1>Product interest</h1></div></div><ErrorState message={error} onRetry={() => { setError(''); load(); }} /></>;
   if (!data) return <div className="crm-card crm-skel" />;
   const category = data.categories.find((item) => item.id === categoryId);
   return (
     <>
-      <div className="crm-head"><div><p className="crumbs">Insights</p><h1>Product interest</h1><p>Interest recorded against accounts you are allowed to see.</p></div></div>
-      {error && <div role="alert" className="text-danger">{error}</div>}
+      <p className="crumbs">Insights</p>
+      <div className="crm-head"><div><h1>Product interest</h1><p>Interest recorded against accounts you are allowed to see. A row can be updated. It is not deleted.</p></div></div>
+      {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
+      {error && <ErrorState message={error} onRetry={() => { setError(''); load(); }} />}
       <div className="tbl-wrap">
         <table>
           <thead><tr><th>Customer</th>{data.categories.map((item) => <th key={item.id}>{item.label}</th>)}</tr></thead>
@@ -416,8 +458,8 @@ export function ProductInterestPage() {
         ))}
         <section className="crm-card"><h3>Cross-sell gaps</h3>{data.crossSell.length === 0 ? <p className="empty">Cross-sell gaps appear when an account has interest in some categories and none in others.</p> : data.crossSell.map((line) => <p key={line}>{line}</p>)}</section>
       </div>
-      <div className="tbl-wrap" style={{ marginTop: 12 }}>
-        <table>
+      {data.records.length === 0 ? <EmptyState title="No product interest has been recorded" /> : (
+        <DataTable caption="Product interest records">
           <thead><tr><th>Customer</th><th>Category</th><th>Product</th><th>Interest</th><th>Updated</th><th>Recorded by</th><th>Source</th><th className="col-actions">Actions</th></tr></thead>
           <tbody>
             {data.records.map((row) => (
@@ -430,25 +472,31 @@ export function ProductInterestPage() {
                 <td>{row.recordedBy}</td>
                 <td>{row.visitId ? 'Visit' : row.activityId ? 'Activity' : '—'}</td>
                 <td className="col-actions">
-                  <RowActions viewTo={can(user, 'accounts.read') ? `/dashboard/accounts/${row.accountId}` : row.visitId ? `/dashboard/visits/${row.visitId}` : undefined} />
+                  <RowActions
+                    viewTo={can(user, 'accounts.read') ? `/dashboard/accounts/${row.accountId}` : row.visitId ? `/dashboard/visits/${row.visitId}` : undefined}
+                    onEdit={write ? () => beginEdit(row) : undefined}
+                  />
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
-        {data.records.length === 0 && <p className="empty">No product interest has been recorded.</p>}
-      </div>
+        </DataTable>
+      )}
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={false} onPage={load} />
       {write && (
-        <form className="crm-card" style={{ marginTop: 12 }} onSubmit={save}>
-          <h3>Record interest</h3>
-          <AccountSelect value={accountId} onChange={setAccountId} />
-          <OptionSelect label="Category" placeholder="Search and select a category" value={categoryId} selectedLabel={data.categories.find((item) => item.id === categoryId)?.label ?? ''} options={data.categories.map((item) => ({ id: item.id, label: item.label }))} emptyText="No categories are available." errorText="Categories could not be loaded." onSelect={(id) => { setCategoryId(id); setSubcategoryId(''); }} onClear={() => { setCategoryId(''); setSubcategoryId(''); }} />
-          <OptionSelect label="Subcategory" placeholder="Select a subcategory" value={subcategoryId} selectedLabel={(category?.subcategories ?? []).find((item) => item.id === subcategoryId)?.label ?? ''} options={(category?.subcategories ?? []).map((item) => ({ id: item.id, label: item.label }))} disabled={!categoryId} disabledText="Select a category first" emptyText="This category has no subcategories. You can save the category only." errorText="Subcategories could not be loaded." onSelect={setSubcategoryId} onClear={() => setSubcategoryId('')} />
-          <label className="crm-field">Interest level
-            <select value={interestLevel} onChange={(event) => setInterestLevel(event.target.value)}>{LEVELS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select>
-          </label>
-          <button className="btn btn-primary" type="submit">Save interest</button>
+        <form className="form-stack" style={{ marginTop: 12 }} onSubmit={save}>
+          <FormSection title={editing ? `Update interest for ${editing.accountName}` : 'Record interest'} description={editing ? 'The account stays the same. Category and interest level can be changed.' : 'Save one interest level for an account and category.'}>
+            {editing ? <p>Account: {editing.accountName}</p> : <AccountSelect value={accountId} onChange={setAccountId} />}
+            <OptionSelect label="Category" placeholder="Search and select a category" value={categoryId} selectedLabel={data.categories.find((item) => item.id === categoryId)?.label ?? ''} options={data.categories.map((item) => ({ id: item.id, label: item.label }))} emptyText="No categories are available." errorText="Categories could not be loaded." onSelect={(id) => { setCategoryId(id); setSubcategoryId(''); }} onClear={() => { setCategoryId(''); setSubcategoryId(''); }} />
+            <OptionSelect label="Subcategory" placeholder="Select a subcategory" value={subcategoryId} selectedLabel={(category?.subcategories ?? []).find((item) => item.id === subcategoryId)?.label ?? ''} options={(category?.subcategories ?? []).map((item) => ({ id: item.id, label: item.label }))} disabled={!categoryId} disabledText="Select a category first" emptyText="This category has no subcategories. You can save the category only." errorText="Subcategories could not be loaded." onSelect={setSubcategoryId} onClear={() => setSubcategoryId('')} />
+            <label className="crm-field"><span>Interest level<abbr className="req" title="Required">*</abbr></span>
+              <select value={interestLevel} onChange={(event) => setInterestLevel(event.target.value)}>{LEVELS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select>
+            </label>
+          </FormSection>
+          <FormActions>
+            <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : editing ? 'Update interest' : 'Save interest'}</button>
+            {editing ? <button className="btn btn-outline" type="button" disabled={saving} onClick={() => { setEditing(null); setAccountId(''); setCategoryId(''); setSubcategoryId(''); setInterestLevel('MEDIUM'); }}>Cancel</button> : null}
+          </FormActions>
         </form>
       )}
     </>

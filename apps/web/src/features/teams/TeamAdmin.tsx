@@ -10,11 +10,11 @@ import { EmptyState, Notice } from '../../components/crm/ListingState';
 import { RowActions } from '../../components/crm/RowActions';
 import { StatusBadge } from '../../components/crm/StatusBadge';
 import { Button } from '../../components/ui/Button';
-import { InputField } from '../../components/forms/InputField';
 
 type TeamRow = {
   id: string;
   name: string;
+  manager_user_id: string | null;
   manager_name: string | null;
   is_active: boolean;
   member_ids: string[];
@@ -40,6 +40,10 @@ export function TeamAdmin() {
   const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
   const [q, setQ] = useState('');
   const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState<TeamRow | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editManager, setEditManager] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -98,6 +102,33 @@ export function TeamAdmin() {
   const managers = users.filter((person) => person.is_active && (person.roles.includes('ADMIN') || person.roles.includes('SALES_MANAGER')));
   const visible = teams.filter((team) => showInactive || team.is_active);
 
+  const startEdit = (team: TeamRow) => {
+    setEditing(team);
+    setEditName(team.name);
+    setEditManager(team.manager_user_id ?? '');
+    setError('');
+  };
+
+  const saveEdit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!editing || savingEdit) return;
+    setSavingEdit(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/teams/${editing.id}`, { method: 'PATCH', body: JSON.stringify({ name: editName, managerUserId: editManager }) });
+      setNoticeTone('ok');
+      setNotice(`${editName.trim()} was updated. Members stay on this team.`);
+      setEditing(null);
+      load();
+    } catch (err: unknown) {
+      setNoticeTone('bad');
+      setNotice(err instanceof Error ? err.message : 'The team could not be updated');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   return (
     <>
     <p className="crumbs">Administration</p>
@@ -109,7 +140,9 @@ export function TeamAdmin() {
           <h3>Create a team</h3>
           <p className="muted">Each person can belong to one team, and each team has one manager.</p>
           {error && <div role="alert" className="text-sm text-danger">{error}</div>}
-          <InputField label="Team name" value={name} placeholder="e.g. West sales" onChange={(event) => setName(event.target.value)} required />
+          <label className="crm-field"><span>Team name<abbr className="req" title="Required">*</abbr></span>
+            <input value={name} placeholder="e.g. West sales" onChange={(event) => setName(event.target.value)} required />
+          </label>
           <label className="crm-field">Manager
             <select className="plain" value={managerUserId} onChange={(event) => setManagerUserId(event.target.value)} required>
               <option value="">Select a manager</option>
@@ -128,6 +161,26 @@ export function TeamAdmin() {
           </select>
         </div>
         {!manage && error && <div role="alert" className="text-sm text-danger">{error}</div>}
+        {editing && manage ? (
+          <form onSubmit={saveEdit} style={{ marginBottom: 12 }}>
+            <h3>Edit {editing.name}</h3>
+            <p className="small muted">The team stays in place. Members are not removed.</p>
+            <label className="crm-field"><span>Team name<abbr className="req" title="Required">*</abbr></span>
+              <input value={editName} placeholder="e.g. West sales" onChange={(event) => setEditName(event.target.value)} required />
+            </label>
+            <label className="crm-field"><span>Manager<abbr className="req" title="Required">*</abbr></span>
+              <select value={editManager} onChange={(event) => setEditManager(event.target.value)} required>
+                <option value="">Select a manager</option>
+                {managers.map((manager) => <option key={manager.id} value={manager.id}>{manager.name}</option>)}
+                {editManager && !managers.some((manager) => manager.id === editManager) ? <option value={editManager}>{editing.manager_name || 'Current manager'}</option> : null}
+              </select>
+            </label>
+            <div className="crm-row">
+              <button className="btn btn-primary" type="submit" disabled={savingEdit}>{savingEdit ? 'Saving…' : 'Save team'}</button>
+              <button className="btn btn-outline" type="button" disabled={savingEdit} onClick={() => setEditing(null)}>Cancel</button>
+            </div>
+          </form>
+        ) : null}
         <form className="crm-filters" onSubmit={(event) => { event.preventDefault(); setPage(1); setQ(draft); }}>
           <label className="crm-search" style={{ maxWidth: 'none' }}>
             <input aria-label="Search teams" value={draft} placeholder="Search by team name" onChange={(event) => setDraft(event.target.value)} />
@@ -150,6 +203,7 @@ export function TeamAdmin() {
                   <td><StatusBadge value={team.is_active ? 'ACTIVE' : 'INACTIVE'} /></td>
                   <td className="col-actions">
                     <RowActions
+                      onEdit={manage ? () => startEdit(team) : undefined}
                       onDeactivate={manage && team.is_active ? () => setPending(team) : undefined}
                       deactivateTitle="Deactivate"
                     />

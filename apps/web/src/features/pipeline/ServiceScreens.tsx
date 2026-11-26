@@ -9,7 +9,8 @@ import { DocumentsPanel } from '../documents/DocumentsPanel';
 import { AccountSelect, OptionSelect } from '../../components/forms/LinkedSelects';
 import { DataTable } from '../../components/crm/DataTable';
 import { FilterPanel } from '../../components/crm/FilterPanel';
-import { EmptyState, ErrorState, LoadingState } from '../../components/crm/ListingState';
+import { FormActions, FormSection } from '../../components/crm/FormSection';
+import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
 import { RowActions } from '../../components/crm/RowActions';
 import { StatusBadge } from '../../components/crm/StatusBadge';
 import { PICKER_CAP_MESSAGE, PICKER_PAGE_CAP } from '../../services/pages';
@@ -93,12 +94,13 @@ export function ComplaintsPage() {
       {loading && !rows ? <LoadingState /> : null}
       {rows && rows.length === 0 ? <EmptyState title="No complaints yet"><p>Service requests you register will be listed here.</p></EmptyState> : null}
       {rows && rows.length > 0 ? (
-        <DataTable caption="Complaints and service requests"><thead><tr><th>Number</th><th>Subject</th><th>Account</th><th>Status</th><th>Assignee</th><th className="col-actions">Actions</th></tr></thead><tbody>
+        <DataTable caption="Complaints and service requests"><thead><tr><th>Number</th><th>Subject</th><th>Account</th><th>Received</th><th>Status</th><th>Assignee</th><th className="col-actions">Actions</th></tr></thead><tbody>
           {rows.map((row) => (
             <tr key={row.id}>
               <td className="b">{row.complaintNo}</td>
               <td><span className="clip" title={row.subject}>{row.subject}</span></td>
               <td>{row.accountName}</td>
+              <td>{row.receivedDate ? String(row.receivedDate).slice(0, 10) : '—'}</td>
               <td><StatusBadge value={row.status} /></td>
               <td>{row.assigneeName}</td>
               <td className="col-actions"><RowActions viewTo={`/dashboard/complaints/${row.id}`} /></td>
@@ -123,6 +125,8 @@ function ComplaintForm({ onSaved }: { onSaved: () => void }) {
   const [assignees, setAssignees] = useState<Array<{ id: string; name: string }>>([]);
   const [assigneeStatus, setAssigneeStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
+  const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
     apiRequest('/masters/reference').then((res) => setLists(res.data as Record<string, Named[]>)).catch(() => setLists({}));
@@ -160,8 +164,10 @@ function ComplaintForm({ onSaved }: { onSaved: () => void }) {
   }, [accountId]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     const form = new FormData(event.currentTarget);
     setNotice(''); setErrors({});
+    setSaving(true);
     try {
       const res = await apiRequest('/complaints', {
         method: 'POST',
@@ -173,6 +179,7 @@ function ComplaintForm({ onSaved }: { onSaved: () => void }) {
         })
       });
       const saved = res.data as { complaintNo: string };
+      setNoticeTone('ok');
       setNotice(`Complaint ${saved.complaintNo} registered.`);
       event.currentTarget.reset();
       setAccountId(''); setContactId(''); setProjectId(''); setAssigneeUserId('');
@@ -180,31 +187,43 @@ function ComplaintForm({ onSaved }: { onSaved: () => void }) {
     } catch (err: unknown) {
       const error = err as Error & { errors?: Record<string, string> };
       if (error.errors) setErrors(error.errors);
+      setNoticeTone('bad');
       setNotice(messageOf(err));
+    } finally {
+      setSaving(false);
     }
   };
   return (
-    <form className="crm-card" onSubmit={submit} style={{ marginBottom: 16 }}>
-      <h3>Register a complaint</h3>
-      <AccountSelect value={accountId} onChange={setAccountId} source="complaints" />
-      {errors.accountId ? <p className="text-danger">{errors.accountId}</p> : null}
-      <div className="crm-grid g2">
-        <OptionSelect label="Contact" placeholder="Select a contact" value={contactId} selectedLabel={contacts.find((row) => row.id === contactId)?.name ?? ''} options={contacts.map((row) => ({ id: row.id, label: row.name }))} status={accountId ? linkStatus : 'idle'} disabled={!accountId} disabledText="Select an account first" emptyText="This account has no active contacts." errorText="Contacts could not be loaded." onSelect={setContactId} onClear={() => setContactId('')} />
-        <OptionSelect label="Project" placeholder="Select a project" value={projectId} selectedLabel={projects.find((row) => row.id === projectId) ? `${projects.find((row) => row.id === projectId)?.code} · ${projects.find((row) => row.id === projectId)?.name}` : ''} options={projects.map((row) => ({ id: row.id, label: row.name, hint: row.code }))} status={accountId ? linkStatus : 'idle'} disabled={!accountId} disabledText="Select an account first" emptyText="This account has no active projects." errorText="Projects could not be loaded." onSelect={setProjectId} onClear={() => setProjectId('')} />
-        <label className="crm-field">Category
-          <select name="categoryId" defaultValue="">{(lists.complaint_categories ?? []).filter((row) => row.is_active !== false).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}</select>
-        </label>
-        <label className="crm-field">Priority
-          <select name="priorityId" defaultValue="">{(lists.complaint_priorities ?? []).filter((row) => row.is_active !== false).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}</select>
-        </label>
-      </div>
-      <OptionSelect label="Assigned employee" placeholder="Select a service executive" value={assigneeUserId} selectedLabel={assignees.find((row) => row.id === assigneeUserId)?.name ?? ''} options={assignees.map((row) => ({ id: row.id, label: row.name }))} status={assigneeStatus} emptyText="No active service executives are available." errorText="Employees could not be loaded." onSelect={setAssigneeUserId} onClear={() => setAssigneeUserId('')} />
-      <label className="crm-field">Subject<input name="subject" aria-label="Subject" placeholder="Briefly describe the customer's issue" /></label>
-      <label className="crm-field">Description<textarea name="description" aria-label="Description" placeholder="Describe what happened and what the customer expects" /></label>
-      <label className="crm-field">Impact<textarea name="impact" placeholder="How is this affecting the customer or the site?" /></label>
-      <label className="crm-field">Received date<input name="receivedDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} /></label>
-      <button className="btn btn-primary" type="submit">Save complaint</button>
-      {notice ? <p role="status">{notice}</p> : null}
+    <form className="form-stack" onSubmit={submit} style={{ marginBottom: 16 }}>
+      {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
+      <FormSection title="Customer" description="Choose the account this service request belongs to.">
+        <AccountSelect value={accountId} onChange={setAccountId} source="complaints" />
+        {errors.accountId ? <p className="text-danger">{errors.accountId}</p> : null}
+        <div className="crm-grid g2">
+          <OptionSelect label="Contact" placeholder="Select a contact" value={contactId} selectedLabel={contacts.find((row) => row.id === contactId)?.name ?? ''} options={contacts.map((row) => ({ id: row.id, label: row.name }))} status={accountId ? linkStatus : 'idle'} disabled={!accountId} disabledText="Select an account first" emptyText="This account has no active contacts." errorText="Contacts could not be loaded." onSelect={setContactId} onClear={() => setContactId('')} />
+          <OptionSelect label="Project" placeholder="Select a project" value={projectId} selectedLabel={projects.find((row) => row.id === projectId) ? `${projects.find((row) => row.id === projectId)?.code} · ${projects.find((row) => row.id === projectId)?.name}` : ''} options={projects.map((row) => ({ id: row.id, label: row.name, hint: row.code }))} status={accountId ? linkStatus : 'idle'} disabled={!accountId} disabledText="Select an account first" emptyText="This account has no active projects." errorText="Projects could not be loaded." onSelect={setProjectId} onClear={() => setProjectId('')} />
+        </div>
+      </FormSection>
+      <FormSection title="Request details" description="Category, priority, subject, and description are required.">
+        <div className="crm-grid g2">
+          <label className="crm-field"><span>Category<abbr className="req" title="Required">*</abbr></span>
+            <select name="categoryId" defaultValue="" aria-invalid={Boolean(errors.categoryId)}>{(lists.complaint_categories ?? []).filter((row) => row.is_active !== false).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}</select>
+            {errors.categoryId ? <span className="text-danger">{errors.categoryId}</span> : null}
+          </label>
+          <label className="crm-field"><span>Priority<abbr className="req" title="Required">*</abbr></span>
+            <select name="priorityId" defaultValue="" aria-invalid={Boolean(errors.priorityId)}>{(lists.complaint_priorities ?? []).filter((row) => row.is_active !== false).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}</select>
+            {errors.priorityId ? <span className="text-danger">{errors.priorityId}</span> : null}
+          </label>
+        </div>
+        <OptionSelect label="Assigned employee" placeholder="Select a service executive" value={assigneeUserId} selectedLabel={assignees.find((row) => row.id === assigneeUserId)?.name ?? ''} options={assignees.map((row) => ({ id: row.id, label: row.name }))} status={assigneeStatus} emptyText="No active service executives are available." errorText="Employees could not be loaded." onSelect={setAssigneeUserId} onClear={() => setAssigneeUserId('')} />
+        <label className="crm-field"><span>Subject<abbr className="req" title="Required">*</abbr></span><input name="subject" aria-label="Subject" placeholder="Briefly describe the customer's issue" aria-invalid={Boolean(errors.subject)} />{errors.subject ? <span className="text-danger">{errors.subject}</span> : null}</label>
+        <label className="crm-field"><span>Description<abbr className="req" title="Required">*</abbr></span><textarea name="description" aria-label="Description" placeholder="Describe what happened and what the customer expects" aria-invalid={Boolean(errors.description)} />{errors.description ? <span className="text-danger">{errors.description}</span> : null}</label>
+        <label className="crm-field">Impact<textarea name="impact" placeholder="How is this affecting the customer or the site?" aria-invalid={Boolean(errors.impact)} />{errors.impact ? <span className="text-danger">{errors.impact}</span> : null}</label>
+        <label className="crm-field"><span>Received date<abbr className="req" title="Required">*</abbr></span><input name="receivedDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} aria-invalid={Boolean(errors.receivedDate)} />{errors.receivedDate ? <span className="text-danger">{errors.receivedDate}</span> : null}</label>
+      </FormSection>
+      <FormActions>
+        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save complaint'}</button>
+      </FormActions>
     </form>
   );
 }
@@ -324,6 +343,7 @@ export function ReportsPage() {
   const [opportunityStatus, setOpportunityStatus] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const load = (nextFrom = from, nextTo = to, nextStatus = opportunityStatus) => {
     const params = new URLSearchParams();
     if (nextFrom) params.set('from', nextFrom);
@@ -331,8 +351,8 @@ export function ReportsPage() {
     if (nextStatus) params.set('status', nextStatus);
     apiRequest(`/reports/summary?${params.toString()}`).then((res) => setReport(res.data as Report)).catch((err: unknown) => setError(messageOf(err)));
   };
-  useEffect(() => { load(); }, []);
-  if (error) return <><p className="crumbs">Insights</p><h1>Reports</h1><div className="crm-card empty" role="alert"><p>{error}</p></div></>;
+  useEffect(() => { load(); }, [attempt]);
+  if (error) return <><p className="crumbs">Insights</p><div className="crm-head"><div><h1>Reports</h1><p>Counts come from records you are allowed to see.</p></div></div><ErrorState message={error} onRetry={() => { setError(''); setReport(null); setAttempt((current) => current + 1); }} /></>;
   if (!report) return <><p className="crumbs">Insights</p><h1>Reports</h1><div className="crm-card crm-skel" aria-busy="true" /></>;
   const sales = report.sales;
   const currency = sales?.currencyCode ?? null;

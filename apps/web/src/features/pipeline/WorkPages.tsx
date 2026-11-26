@@ -12,6 +12,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
 import { formatWhen } from '../../lib/formatWhen';
 import { ActivityHistory } from './ActivityHistory';
+import { FilterPanel } from '../../components/crm/FilterPanel';
 import { ListPager } from './ListPager';
 import { optionIdAfterOptionsLoad } from './productFormOptions';
 import { CURRENCY_CONFIG, formatMoney } from '../../lib/money';
@@ -30,6 +31,7 @@ export function ActivitiesPage() {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState({ totalPages: 0, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: '25' });
     if (from) params.set('occurredFrom', new Date(`${from}T00:00:00`).toISOString());
@@ -47,14 +49,14 @@ export function ActivitiesPage() {
       .catch((err: unknown) => { if (!cancelled) setError(err instanceof Error ? err.message : 'The list could not be loaded'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [from, to, page]);
+  }, [from, to, page, attempt]);
   return (
-    <Shell title="Activities" crumb="Sales" description="Activity history for the records you are allowed to see. A completed visit stays the same visit record.">
-      <div className="crm-filters">
-        <label>From<input type="date" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} /></label>
-        <label>To<input type="date" value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} /></label>
-      </div>
-      {error ? <ErrorState message={error} /> : null}
+    <Shell title="Activities" crumb="Sales" description="Activity history for the records you are allowed to see. A logged activity is kept as history and is not edited or deleted.">
+      <FilterPanel>
+        <label className="crm-field">From<input aria-label="From" type="date" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} /></label>
+        <label className="crm-field">To<input aria-label="To" type="date" value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} /></label>
+      </FilterPanel>
+      {error ? <ErrorState message={error} onRetry={() => setAttempt((current) => current + 1)} /> : null}
       {loading && !rows ? <LoadingState /> : null}
       {rows && rows.length === 0 ? <EmptyState title="No activities yet"><p>Activities appear when someone records one on an account, enquiry, opportunity, or complaint.</p></EmptyState> : null}
       {rows && rows.length > 0 ? (

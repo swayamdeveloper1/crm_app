@@ -4,12 +4,12 @@ import { apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
 import { ListPager } from '../pipeline/ListPager';
 import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
+import { FormActions, FormSection } from '../../components/crm/FormSection';
 import { DataTable } from '../../components/crm/DataTable';
 import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
 import { RowActions } from '../../components/crm/RowActions';
 import { StatusBadge } from '../../components/crm/StatusBadge';
 import { Button } from '../../components/ui/Button';
-import { InputField } from '../../components/forms/InputField';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
 
@@ -260,37 +260,44 @@ export function UserForm() {
       <p className="crumbs"><Link to="/dashboard/users">Users</Link> / {id ? 'Edit' : 'New'}</p>
       <div className="crm-head"><div><h1>{id ? 'Edit user' : 'New user'}</h1><p>Choose one or more active roles. Fields marked * are required. Users are deactivated, not deleted.</p></div></div>
       {error ? <ErrorState message={error} /> : null}
-      <form className="crm-card" onSubmit={save}>
-        <InputField label="Full name" value={name} placeholder="Enter the employee's full name" onChange={(event) => setName(event.target.value)} required />
-        <InputField label="Email address" type="email" value={email} placeholder="e.g. name@company.com" onChange={(event) => setEmail(event.target.value)} required autoComplete="off" />
-        {!id && <InputField label="Temporary password" type="password" value={password} placeholder="Set a temporary password" onChange={(event) => setPassword(event.target.value)} required autoComplete="new-password" />}
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold text-brand">Roles</legend>
+      <form className="form-stack" onSubmit={save}>
+        <FormSection title="Basic information" description="Name and email are required. A new user also needs a temporary password.">
+          <div className="crm-grid g2">
+            <label className="crm-field"><span>Full name<abbr className="req" title="Required">*</abbr></span><input value={name} placeholder="Enter the employee's full name" onChange={(event) => setName(event.target.value)} required /></label>
+            <label className="crm-field"><span>Email address<abbr className="req" title="Required">*</abbr></span><input type="email" value={email} placeholder="e.g. name@company.com" onChange={(event) => setEmail(event.target.value)} required autoComplete="off" /></label>
+            {!id ? <label className="crm-field"><span>Temporary password<abbr className="req" title="Required">*</abbr></span><input type="password" value={password} placeholder="Set a temporary password" onChange={(event) => setPassword(event.target.value)} required autoComplete="new-password" /></label> : null}
+          </div>
+        </FormSection>
+        <FormSection title="Roles" description="Choose one or more active roles. An inactive role stays only when it is already assigned.">
           {roleOptions.filter((role) => role.isActive || roles.includes(role.code)).map((role) => (
-            <label key={role.code} className="flex items-center gap-2 text-sm">
+            <label key={role.code} className="crm-field">
               <input type="checkbox" checked={roles.includes(role.code)} onChange={() => toggleRole(role.code)} disabled={!role.isActive} />
               {role.name}{role.isActive ? '' : ' (inactive)'}
             </label>
           ))}
-        </fieldset>
-        <label className="block text-sm font-semibold text-brand">Team
-          <select className="field" value={teamId} onChange={(event) => setTeamId(event.target.value)}>
-            <option value="">No team</option>
-            {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-          </select>
-        </label>
-        <label className="block text-sm font-semibold text-brand">Manager
-          <select className="field" value={managerUserId} onChange={(event) => setManagerUserId(event.target.value)}>
-            <option value="">No manager</option>
-            {managers.filter((manager) => manager.id !== id).map((manager) => <option key={manager.id} value={manager.id}>{manager.name}</option>)}
-          </select>
-        </label>
-        <div className="crm-row">
+        </FormSection>
+        <FormSection title="Team and manager">
+          <div className="crm-grid g2">
+            <label className="crm-field">Team
+              <select value={teamId} onChange={(event) => setTeamId(event.target.value)}>
+                <option value="">No team</option>
+                {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+              </select>
+            </label>
+            <label className="crm-field">Manager
+              <select value={managerUserId} onChange={(event) => setManagerUserId(event.target.value)}>
+                <option value="">No manager</option>
+                {managers.filter((manager) => manager.id !== id).map((manager) => <option key={manager.id} value={manager.id}>{manager.name}</option>)}
+              </select>
+            </label>
+          </div>
+        </FormSection>
+        <FormActions>
           <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save user'}</Button>
           <Link className="btn btn-outline" to="/dashboard/users">Cancel</Link>
           {id && canRetire && id !== actor?.id ? <Button type="button" variant="secondary" disabled={saving} onClick={() => setConfirmStatus(true)}>{active ? 'Deactivate' : 'Activate'}</Button> : null}
           {id && <Button type="button" variant="outline" onClick={reset}>Start password reset</Button>}
-        </div>
+        </FormActions>
       </form>
       {resetToken && <p className="mt-4 text-sm break-all" role="status">One-time reset token: {resetToken}</p>}
       {confirmStatus ? (
