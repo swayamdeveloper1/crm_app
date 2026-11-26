@@ -15,7 +15,8 @@ const serveWeb = Boolean(webRoot && fs.existsSync(webRoot));
 
 app.set('trust proxy', 1);
 app.use(helmet({
-  contentSecurityPolicy: serveWeb ? false : undefined
+  contentSecurityPolicy: serveWeb ? false : undefined,
+  crossOriginResourcePolicy: { policy: 'cross-origin' }
 }));
 app.use(cors(corsOptions));
 app.use(express.json());
@@ -25,6 +26,12 @@ app.use('/api', globalApiLimiter, routes);
 app.use('/api/v1', globalApiLimiter, routes);
 
 if (serveWeb) {
+  app.get('/config.js', (_req, res) => {
+    const apiUrl = process.env.PUBLIC_API_URL || '';
+    res.type('application/javascript');
+    res.set('Cache-Control', 'no-store');
+    res.send(`window.__CRM_API_URL__=${JSON.stringify(apiUrl)};`);
+  });
   app.use(express.static(webRoot));
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {

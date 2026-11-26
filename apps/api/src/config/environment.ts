@@ -1,8 +1,11 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
-dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
+const moduleDir = typeof __dirname === 'string' ? __dirname : '';
+if (moduleDir) {
+  dotenv.config({ path: path.resolve(moduleDir, '../../.env') });
+  dotenv.config({ path: path.resolve(moduleDir, '../../../../.env') });
+}
 
 const env = process.env.NODE_ENV || 'development';
 const isProduction = env === 'production';

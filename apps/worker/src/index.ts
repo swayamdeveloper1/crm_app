@@ -1,48 +1,134 @@
-import { createServer, Server } from 'node:http';
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { isOriginAllowed } from '../../api/src/config/cors';
 type HyperdriveBinding = { connectionString: string };
 
 export interface WorkerEnv {
   HYPERDRIVE?: HyperdriveBinding;
+  NODE_ENV?: string;
+  CLIENT_URL?: string;
+  JWT_SECRET?: string;
+  JWT_EXPIRES_IN?: string;
 }
 
-type FetchHandler = {
-  fetch: (request: Request, env: WorkerEnv, ctx: unknown) => Promise<Response> | Response;
-};
+const workerEnvKeys = ['NODE_ENV', 'CLIENT_URL', 'JWT_SECRET', 'JWT_EXPIRES_IN'] as const;
 
-let handler: FetchHandler | null = null;
-let server: Server | null = null;
-
-async function getHandler(env: WorkerEnv): Promise<FetchHandler> {
+export function applyWorkerEnv(env: WorkerEnv): void {
+  for (const key of workerEnvKeys) {
+    const value = env[key];
+    if (typeof value === 'string' && value) process.env[key] = value;
+  }
   if (env.HYPERDRIVE?.connectionString) {
     process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
     process.env.PG_MAX_POOL = '1';
     process.env.RUNTIME = 'worker';
   }
+}
 
-  if (!handler) {
-    const [{ default: app }, rateLimit, cloudflareNode] = await Promise.all([
+type ExpressApp = (req: IncomingMessage, res: ServerResponse) => void;
+
+let appPromise: Promise<ExpressApp> | null = null;
+
+function getApp(): Promise<ExpressApp> {
+  if (!appPromise) {
+    appPromise = Promise.all([
       import('../../api/src/app'),
-      import('../../api/src/middleware/rateLimit'),
-      import('cloudflare:node')
-    ]);
-    rateLimit.setRateLimitStore(new rateLimit.PostgresRateLimitStore());
-    server = createServer(app);
-    server.listen(8787);
-    handler = cloudflareNode.httpServerHandler(server);
+      import('../../api/src/middleware/rateLimit')
+    ]).then(([appModule, rateLimit]) => {
+      rateLimit.setRateLimitStore(new rateLimit.PostgresRateLimitStore());
+      return appModule.default as ExpressApp;
+    });
   }
+  return appPromise;
+}
 
-  return handler;
+function headerEntries(headers: Headers): Record<string, string> {
+  const result: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    result[key] = value;
+  });
+  return result;
+}
+
+async function handleRequest(app: ExpressApp, request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const body = request.method === 'GET' || request.method === 'HEAD'
+    ? Buffer.alloc(0)
+    : Buffer.from(await request.arrayBuffer());
+  const req = new IncomingMessage(undefined as unknown as IncomingMessage['socket']);
+  req.method = request.method;
+  req.url = `${url.pathname}${url.search}`;
+  req.headers = headerEntries(request.headers);
+  req.httpVersion = '1.1';
+  req.httpVersionMajor = 1;
+  req.httpVersionMinor = 1;
+  let bodySent = false;
+  Object.defineProperty(req, 'readable', {
+    configurable: true,
+    get: () => !bodySent
+  });
+  req._read = () => {
+    if (bodySent) return;
+    bodySent = true;
+    req.push(body);
+    req.push(null);
+  };
+
+  const res = new ServerResponse(req);
+  const chunks: Buffer[] = [];
+  res._write = (chunk: unknown, _encoding: BufferEncoding, callback: (error?: Error | null) => void) => {
+    if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+    callback();
+  };
+  const done = new Promise<Response>((resolve, reject) => {
+    res.on('finish', () => {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(res.getHeaders())) {
+        if (Array.isArray(value)) {
+          value.forEach((item) => headers.append(key, String(item)));
+        } else if (value !== undefined) {
+          headers.set(key, String(value));
+        }
+      }
+      resolve(new Response(chunks.length ? Buffer.concat(chunks) : null, {
+        status: res.statusCode || 200,
+        headers
+      }));
+    });
+    res.on('error', reject);
+  });
+
+  app(req, res);
+  return done;
 }
 
 const worker = {
-  async fetch(request: Request, env: WorkerEnv, ctx: unknown): Promise<Response> {
-    const active = await getHandler(env);
-    return active.fetch(request, env, ctx);
+  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    applyWorkerEnv(env);
+    try {
+      const app = await getApp();
+      const { withRequestDb } = await import('../../api/src/config/database');
+      return await withRequestDb(() => handleRequest(app, request));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : 'Worker request failed');
+      const origin = request.headers.get('origin') || undefined;
+      const headers = new Headers({ 'content-type': 'application/json' });
+      if (origin && isOriginAllowed(origin)) {
+        headers.set('access-control-allow-origin', origin);
+        headers.set('access-control-allow-credentials', 'true');
+        headers.set('vary', 'Origin');
+      }
+      return new Response(JSON.stringify({ success: false, message: 'Internal server error' }), {
+        status: 500,
+        headers
+      });
+    }
   },
   async scheduled(_event: unknown, env: WorkerEnv): Promise<void> {
-    await getHandler(env);
+    applyWorkerEnv(env);
+    await getApp();
+    const { withRequestDb } = await import('../../api/src/config/database');
     const { dispatchDueReminders } = await import('../../api/src/modules/pipeline/pipeline.service');
-    await dispatchDueReminders();
+    await withRequestDb(() => dispatchDueReminders());
   }
 };
 

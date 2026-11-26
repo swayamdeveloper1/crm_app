@@ -1,18 +1,31 @@
 import { CorsOptions } from 'cors';
-import config from './environment';
+
+export const allowedMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+export const allowedHeaders = ['Content-Type', 'Authorization'];
+
+function configuredOrigins(): Set<string> {
+  return new Set(
+    (process.env.CLIENT_URL || '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter((origin) => origin.length > 0 && origin !== '*')
+  );
+}
+
+export function isOriginAllowed(origin: string | undefined): boolean {
+  if (!origin) return true;
+  const production = (process.env.NODE_ENV || 'development') === 'production';
+  const localDevOrigin = !production && /^http:\/\/localhost:\d+$/.test(origin);
+  return localDevOrigin || configuredOrigins().has(origin);
+}
 
 const corsOptions: CorsOptions = {
   origin: (origin, callback) => {
-    const localDevOrigin = !config.isProduction && typeof origin === 'string' && /^http:\/\/localhost:\d+$/.test(origin);
-    if (!origin || config.clientUrl === '*' || origin === config.clientUrl || localDevOrigin) {
-      callback(null, true);
-      return;
-    }
-    callback(new Error('Blocked by CORS policy'));
+    callback(null, isOriginAllowed(origin));
   },
   credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  methods: allowedMethods,
+  allowedHeaders
 };
 
 export default corsOptions;
