@@ -1,10 +1,11 @@
 import { Router } from 'express';
-import { authenticate } from '../../middleware/authMiddleware';
-import { getExecutiveController, getStatsController } from './dashboard.controller';
+import { authenticate, authorizeAny } from '../../middleware/authMiddleware';
+import { getExecutiveController, getStatsController, getTeamPerformanceController } from './dashboard.controller';
 
 const router = Router();
 
 router.get('/stats', authenticate, getStatsController);
 router.get('/executive', authenticate, getExecutiveController);
+router.get('/team-performance', authenticate, authorizeAny('reports.read', 'opportunities.read'), getTeamPerformanceController);
 
 export default router;

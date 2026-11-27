@@ -148,6 +148,7 @@ export function OpportunitiesPage() {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState(searchParams.get('status') ?? '');
   const [stage, setStage] = useState(searchParams.get('stage') ?? '');
+  const [ownerUserId] = useState(searchParams.get('ownerUserId') ?? '');
   const [closeFrom, setCloseFrom] = useState('');
   const [closeTo, setCloseTo] = useState('');
   const [page, setPage] = useState(1);
@@ -160,6 +161,7 @@ export function OpportunitiesPage() {
     if (query.trim()) params.set('q', query.trim());
     if (status) params.set('status', status);
     if (stage) params.set('stage', stage);
+    if (ownerUserId) params.set('ownerUserId', ownerUserId);
     if (closeFrom) params.set('closeFrom', closeFrom);
     if (closeTo) params.set('closeTo', closeTo);
     let cancelled = false;
@@ -175,12 +177,12 @@ export function OpportunitiesPage() {
       .catch((err: unknown) => { if (!cancelled) setError(messageOf(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [query, status, stage, closeFrom, closeTo, page, attempt]);
+  }, [query, status, stage, ownerUserId, closeFrom, closeTo, page, attempt]);
   const stages = ['QUALIFICATION', 'NEEDS_ANALYSIS', 'PROPOSAL', 'NEGOTIATION', 'WON', 'LOST'];
   return (
     <>
       <p className="crumbs">Sales</p>
-      <div className="crm-head"><div><h1>Opportunities</h1><p>Open opportunities can be edited. Won and lost opportunities stay on record.</p></div>{can(user, 'opportunities.write') ? <Link className="btn btn-primary" to="/dashboard/opportunities/new">Add opportunity</Link> : null}</div>
+      <div className="crm-head"><div><h1>Opportunities</h1><p>{ownerUserId ? 'Showing opportunities for the selected sales executive.' : 'Open opportunities can be edited. Won and lost opportunities stay on record.'}</p></div>{can(user, 'opportunities.write') ? <Link className="btn btn-primary" to="/dashboard/opportunities/new">Add opportunity</Link> : null}</div>
       <FilterPanel>
         <label className="crm-search" style={{ maxWidth: 'none' }}><input aria-label="Search opportunities" value={query} placeholder="Search by number or title" onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
         <label>Status

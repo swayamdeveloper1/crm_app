@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { BarChart3, Columns3, Download, FileSpreadsheet, RefreshCw, Save, Settings2, Trash2 } from 'lucide-react';
+import { Columns3, Download, FileSpreadsheet, RefreshCw, Save, Settings2, Trash2 } from 'lucide-react';
 import { API_BASE_URL } from '../../constants';
 import { apiRequest } from '../../services/api';
 import { formatMoney } from '../../lib/money';
@@ -68,7 +68,7 @@ function previewColumns(template: Template | null) {
     .filter(Boolean) as string[];
 }
 
-export function ReportBuilder() {
+export function ReportBuilder({ exportSignal = 0 }: { exportSignal?: number }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState('');
   const [category, setCategory] = useState('');
@@ -179,6 +179,10 @@ export function ReportBuilder() {
   };
 
   const exportCsv = async () => {
+    if (!templateId) {
+      setError('Choose a report type before exporting.');
+      return;
+    }
     const token = localStorage.getItem('crm_auth_token');
     const response = await fetch(`${API_BASE_URL}/reports/builder/export`, {
       method: 'POST',
@@ -200,6 +204,11 @@ export function ReportBuilder() {
     anchor.click();
     URL.revokeObjectURL(url);
   };
+
+  useEffect(() => {
+    if (exportSignal > 0) void exportCsv();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional hub-triggered export
+  }, [exportSignal]);
 
   const saveConfig = async () => {
     const name = saveName.trim() || template?.name || 'Saved report';
@@ -257,21 +266,6 @@ export function ReportBuilder() {
   return (
     <div className="rb">
       <form className="crm-card rb-slicers" onSubmit={apply}>
-        <div className="rb-slicer-head">
-          <div>
-            <h3>Report filters</h3>
-            <p className="small muted">Choose a report type and slice the live CRM records you are allowed to see.</p>
-          </div>
-          <div className="crm-row">
-            <button className="btn btn-primary" type="submit" disabled={loading || columns.length === 0}>
-              {loading ? 'Generating…' : 'Apply'}
-            </button>
-            <button className="icon-btn" type="button" aria-label="Clear filters" onClick={clearFilters}>
-              <RefreshCw size={14} />
-            </button>
-          </div>
-        </div>
-
         <div className="rb-slicer-grid">
           <label className="crm-field">Category
             <select value={category} onChange={(event) => {
@@ -323,6 +317,14 @@ export function ReportBuilder() {
             }
             return null;
           })}
+          <div className="rb-apply-row">
+            <button className="btn btn-primary rb-apply" type="submit" disabled={loading || columns.length === 0}>
+              {loading ? 'Generating…' : 'Apply'}
+            </button>
+            <button className="icon-btn" type="button" aria-label="Clear filters" onClick={clearFilters}>
+              <RefreshCw size={14} />
+            </button>
+          </div>
         </div>
 
         {template ? (
@@ -402,35 +404,32 @@ export function ReportBuilder() {
         <div className="rb-canvas-head">
           <div>
             <h3>{result?.template.name ?? template?.name ?? 'Report preview'}</h3>
-            <p className="small muted">
-              {result
-                ? `${result.pagination.total.toLocaleString('en-IN')} records${filters.from || filters.to ? ` · ${filters.from || '…'} to ${filters.to || '…'}` : ''}${result.groupBy ? ` · Grouped by ${result.groupBy}` : ''}`
-                : 'Apply filters to load live rows, totals, and exportable detail for this report type.'}
-            </p>
+            {result ? (
+              <p className="small muted">
+                {`${result.pagination.total.toLocaleString('en-IN')} records${filters.from || filters.to ? ` · ${filters.from || '…'} to ${filters.to || '…'}` : ''}${result.groupBy ? ` · Grouped by ${result.groupBy}` : ''}`}
+              </p>
+            ) : null}
           </div>
-          <div className="crm-row">
-            <button className="btn btn-outline btn-sm" type="button" disabled={loading || !templateId} onClick={() => run(page)}>
-              <RefreshCw size={14} /> Refresh
-            </button>
-            <button className="btn btn-outline btn-sm" type="button" disabled={!result} onClick={exportCsv}>
-              <Download size={14} /> Export CSV
-            </button>
-          </div>
+          {result ? (
+            <div className="crm-row">
+              <button className="btn btn-outline btn-sm" type="button" disabled={loading || !templateId} onClick={() => run(page)}>
+                <RefreshCw size={14} /> Refresh
+              </button>
+              <button className="btn btn-outline btn-sm" type="button" onClick={exportCsv}>
+                <Download size={14} /> Export CSV
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {loading && !result ? <LoadingState /> : null}
 
         {!loading && !result ? (
           <div className="rb-empty">
-            <div className="rb-empty-icon"><BarChart3 size={28} /></div>
-            <h4>Select filters and click Apply to view this report</h4>
-            <p>
-              This canvas will show summary totals, a detail table, and CSV export for
-              {' '}<strong>{template?.name ?? 'the selected report'}</strong>.
-            </p>
+            <p className="rb-empty-msg">Select filters and click Apply to view this report.</p>
             {expectedColumns.length > 0 ? (
               <div className="rb-preview-cols">
-                <span className="small muted">Columns you will see</span>
+                <span className="small muted">This report will include</span>
                 <div className="rb-col-chips">
                   {expectedColumns.map((label) => <span key={label}>{label}</span>)}
                 </div>

@@ -64,6 +64,12 @@ type SummarySlice = {
     openByOwner?: Array<{ owner: string; count: number; value: string }>;
     performance?: { won: number; lost: number; wonExpectedValue: string; lostExpectedValue: string; conversionRate: number | null };
     tasks?: { open: number; overdue: number };
+    enquiryOwners?: Array<{ owner: string; owned: number; assigned: number; qualified: number }>;
+    activityOwners?: Array<{ owner: string; count: number }>;
+    visitsCompleted?: Array<{ assignee: string; count: number }>;
+    overdueFollowUps?: Array<{ assignee: string; count: number }>;
+    lostOwners?: Array<{ owner: string; count: number; value: string }>;
+    forecast?: { owners?: Array<{ owner: string; count: number; expected_value: string; weighted_value: string }> };
   };
   service: null | { open?: number; overdue?: number; resolved?: number; resolutionAttainment?: number | null };
 };
@@ -81,7 +87,7 @@ const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'executive', label: 'Executive Overview' },
   { id: 'pipeline', label: 'Pipeline & Enquiries' },
   { id: 'quotations', label: 'Quotations & Approvals' },
-  { id: 'team', label: 'Team Performance' },
+  { id: 'team', label: 'Executive Performance' },
   { id: 'ops', label: 'Operational Insights' }
 ];
 
@@ -346,6 +352,7 @@ export function AnalysisDashboard() {
   const [accountId, setAccountId] = useState('');
   const [owners, setOwners] = useState<Array<{ id: string; name: string }>>([]);
   const [view, setView] = useState<ViewTab>('executive');
+  const [showSlicers, setShowSlicers] = useState(true);
   const endpoint = useMemo(() => {
     const params = new URLSearchParams({ preset: 'financial_year' });
     if (year != null) params.set('year', String(year));
@@ -422,48 +429,54 @@ export function AnalysisDashboard() {
   return (
     <div className="bp rh-analysis bi-dash">
       <div className="bi-dash-head">
-        <p className="bi-dash-note">Interactive KPI cards and charts for the selected financial year. Use the tabs below to switch analytical views.</p>
         <div className="crm-row bi-dash-actions">
           <button className="btn btn-outline btn-sm" type="button" onClick={reload}><RefreshCw size={14} /> Refresh</button>
           <button className="btn btn-outline btn-sm" type="button" onClick={exportCsvHint}><Download size={14} /> Export CSV</button>
           <button className="btn btn-outline btn-sm" type="button" onClick={printPage}><Printer size={14} /> Print</button>
-          <Link className="btn btn-primary btn-sm" to="/dashboard/reports">Custom Report Builder</Link>
+          <Link className="btn btn-primary btn-sm rh-btn-dark" to="/dashboard/reports">Custom Report Builder</Link>
         </div>
       </div>
 
       <div className="bi-meta">
-        <span>Last refreshed <strong>{refreshed}</strong></span>
-        <span>Data source <strong>CRM live records</strong></span>
-        <span>Rows loaded <strong>{rowCount.toLocaleString('en-IN')}</strong></span>
-        {business ? <span>Period <strong>{business.financialYear.label}</strong></span> : null}
+        <span>Last refreshed: <strong>{refreshed}</strong></span>
+        <span>Data Source: <strong>Authoritative CRM Records</strong></span>
+        <span>Rows Loaded: <strong>{rowCount.toLocaleString('en-IN')}</strong></span>
+        {business ? <span>Period: <strong>{business.financialYear.label}</strong></span> : null}
       </div>
 
-      <section className="crm-card bi-slicers">
-        <div className="bi-slicer-label">Global filters</div>
-        <div className="rh-filters bi-slicer-grid">
-          {business && business.financialYear.years.length > 0 ? (
-            <label className="crm-field">
-              <span>Financial year</span>
-              <select aria-label="Financial year" value={business.financialYear.startYear} onChange={(event) => setYear(Number(event.target.value))}>
-                {business.financialYear.years.map((start) => <option key={start} value={start}>April {start} – March {start + 1}</option>)}
-              </select>
-            </label>
-          ) : null}
-          <AccountSelect label="Account" value={accountId} compact onChange={setAccountId} />
-          {owners.length > 1 ? (
-            <OwnerSelect label="Sales owner" value={ownerId} owners={owners} compact placeholder="All owners" onChange={setOwnerId} />
-          ) : null}
-        </div>
-        {accountHint ? <p className="small muted">{accountHint}</p> : null}
-        {business ? <p className="small muted">Sales booked use won opportunity expected value in the organization currency. Quotation totals are shown separately.</p> : null}
-      </section>
+      <div className="bi-slicer-toggle-row">
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => setShowSlicers((open) => !open)}>
+          {showSlicers ? 'Hide Global Slicers' : 'Show Global Slicers'}
+        </button>
+      </div>
+
+      {showSlicers ? (
+        <section className="crm-card bi-slicers">
+          <div className="bi-slicer-label">Global slicers</div>
+          <div className="rh-filters bi-slicer-grid">
+            {business && business.financialYear.years.length > 0 ? (
+              <label className="crm-field">
+                <span>Financial year</span>
+                <select aria-label="Financial year" value={business.financialYear.startYear} onChange={(event) => setYear(Number(event.target.value))}>
+                  {business.financialYear.years.map((start) => <option key={start} value={start}>April {start} – March {start + 1}</option>)}
+                </select>
+              </label>
+            ) : null}
+            <AccountSelect label="Account" value={accountId} compact onChange={setAccountId} />
+            {owners.length > 1 ? (
+              <OwnerSelect label="Sales owner" value={ownerId} owners={owners} compact placeholder="All owners" onChange={setOwnerId} />
+            ) : null}
+          </div>
+          {accountHint ? <p className="small muted">{accountHint}</p> : null}
+        </section>
+      ) : null}
 
       {error ? <div className="crm-card empty" role="alert"><p>Analysis figures could not be loaded.</p><button className="btn btn-outline" type="button" onClick={reload}>Try again</button></div> : null}
-      {loading && !data ? <div className="bp-kpis rh-kpi-grid bi-kpi-row" aria-busy="true">{Array.from({ length: 8 }, (_, index) => <div key={index} className="crm-card crm-skel" />)}</div> : null}
+      {loading && !data ? <div className="bi-kpi-row" aria-busy="true">{Array.from({ length: 8 }, (_, index) => <div key={index} className="crm-card crm-skel bi-kpi" />)}</div> : null}
 
       {business ? (
         <>
-          <section className="bp-kpis rh-kpi-grid bi-kpi-row">
+          <section className="bi-kpi-row">
             <Kpi icon={<BadgeDollarSign size={18} />} title="Sales this month" value={business.sales ? formatMoney(currency, business.sales.current.value) : null} href="/dashboard/opportunities?status=WON" note={`Booked in ${monthName(business.currentMonth)}`} trend={salesTrend?.text} tone={salesTrend?.tone} />
             <Kpi icon={<TrendingUp size={18} />} title="Sales this year" value={business.sales ? formatMoney(currency, business.sales.yearTotal) : null} href="/dashboard/opportunities?status=WON" note={business.financialYear.label} />
             <Kpi icon={<Inbox size={18} />} title="New enquiries" value={business.enquiries ? business.enquiries.currentMonth.toLocaleString('en-IN') : null} href="/dashboard/enquiries" note={`Received in ${monthName(business.currentMonth)}`} trend={enquiryTrend?.text} tone={enquiryTrend?.tone} />
@@ -495,17 +508,23 @@ export function AnalysisDashboard() {
               </button>
             ))}
           </div>
-          <p className="bi-crossfilter small muted">Charts update with the filters above. Open linked lists for record-level detail.</p>
+          <p className="bi-crossfilter small muted">Click chart elements and open linked lists for record-level detail.</p>
 
           {view === 'executive' ? (
             <div className="bi-viz-grid">
               <article className="crm-card bi-viz">
-                <div className="bi-card-head"><h3>Sales by month</h3><Link className="crm-more" to="/dashboard/opportunities?status=WON">Open</Link></div>
+                <div className="bi-card-head">
+                  <h3>Sales by month</h3>
+                  <span className="bi-badge">{business.sales?.months.length ?? 0} months</span>
+                </div>
                 <p className="small muted">Every month in the financial year, including zero months.</p>
                 {!business.sales ? <p className="empty">Sales figures are outside your access.</p> : <SalesChart months={business.sales.months} currency={currency} />}
               </article>
               <article className="crm-card bi-viz">
-                <div className="bi-card-head"><h3>Enquiry status mix</h3><Link className="crm-more" to="/dashboard/enquiries">Open</Link></div>
+                <div className="bi-card-head">
+                  <h3>Enquiry status distribution</h3>
+                  <span className="bi-badge">{business.enquiries?.received.toLocaleString('en-IN') ?? 0} received</span>
+                </div>
                 <p className="small muted">Distribution of enquiries received this year.</p>
                 {!business.enquiries ? <p className="empty">Enquiry figures are outside your access.</p> : (
                   <DonutChart
@@ -516,12 +535,18 @@ export function AnalysisDashboard() {
                 )}
               </article>
               <article className="crm-card bi-viz">
-                <div className="bi-card-head"><h3>Sales & wins timeline</h3></div>
-                <p className="small muted">Planned sales booked trend with priced win count overlay.</p>
+                <div className="bi-card-head">
+                  <h3>Sales & wins timeline</h3>
+                  <span className="bi-badge">Trend</span>
+                </div>
+                <p className="small muted">Sales booked with priced win count overlay.</p>
                 {!business.sales ? <p className="empty">Sales figures are outside your access.</p> : <AreaTimeline months={business.sales.months} currency={currency} />}
               </article>
               <article className="crm-card bi-viz">
-                <div className="bi-card-head"><h3>Win / loss composition</h3></div>
+                <div className="bi-card-head">
+                  <h3>Win / loss composition</h3>
+                  <span className="bi-badge">{((summary?.sales?.performance?.won ?? 0) + (summary?.sales?.performance?.lost ?? 0)).toLocaleString('en-IN')} closed</span>
+                </div>
                 <p className="small muted">Closed opportunities in the selected year.</p>
                 <DonutChart
                   slices={winLossSlices}
@@ -536,7 +561,10 @@ export function AnalysisDashboard() {
           {view === 'pipeline' ? (
             <div className="bi-viz-grid">
               <article className="crm-card bi-viz">
-                <div className="bi-card-head"><h3>Opportunity pipeline</h3><Link className="crm-more" to="/dashboard/opportunities">View</Link></div>
+                <div className="bi-card-head">
+                  <h3>Opportunity pipeline</h3>
+                  <span className="bi-badge">{stageRows.length} stages</span>
+                </div>
                 {!business.pipeline ? <p className="empty">Pipeline figures are outside your access.</p> : (
                   <>
                     <HBarChart rows={stageRows} valueLabel="Pipeline by stage" />
@@ -545,7 +573,10 @@ export function AnalysisDashboard() {
                 )}
               </article>
               <article className="crm-card bi-viz">
-                <div className="bi-card-head"><h3>Enquiry funnel</h3><Link className="crm-more" to="/dashboard/enquiries">View</Link></div>
+                <div className="bi-card-head">
+                  <h3>Enquiry funnel</h3>
+                  <span className="bi-badge">{business.enquiries?.received.toLocaleString('en-IN') ?? 0} received</span>
+                </div>
                 {!business.enquiries ? <p className="empty">Enquiry figures are outside your access.</p> : (
                   <>
                     <p className="bp-funnel-total"><strong>{business.enquiries.received.toLocaleString('en-IN')}</strong> received this year<span>{business.enquiries.conversionPercent == null ? 'No conversions yet' : `${business.enquiries.conversionPercent}% converted`}</span></p>
@@ -602,23 +633,57 @@ export function AnalysisDashboard() {
           {view === 'team' ? (
             <div className="bi-viz-grid bi-viz-grid-wide">
               <article className="crm-card bi-viz">
-                <div className="bi-card-head"><h3>Open pipeline by owner</h3></div>
+                <div className="bi-card-head">
+                  <h3>Open pipeline by owner</h3>
+                  <Link className="crm-more" to="/dashboard/team-performance">Executive scorecard</Link>
+                </div>
                 <HBarChart rows={ownerRows} valueLabel="Owner pipeline" />
               </article>
               <article className="crm-card bi-viz">
-                <div className="bi-card-head"><h3>Team detail</h3></div>
+                <div className="bi-card-head"><h3>Executive snapshot</h3></div>
                 {(summary?.sales?.openByOwner ?? []).length === 0 ? <p className="muted">No owner breakdown available for your access.</p> : (
                   <div className="tbl-wrap">
                     <table>
-                      <thead><tr><th>Owner</th><th>Open deals</th><th>Pipeline value</th></tr></thead>
+                      <thead>
+                        <tr>
+                          <th>Owner</th>
+                          <th>Open</th>
+                          <th>Pipeline</th>
+                          <th>Enquiries</th>
+                          <th>Activities</th>
+                          <th>Visits</th>
+                          <th>Overdue FU</th>
+                          <th>Lost</th>
+                        </tr>
+                      </thead>
                       <tbody>
-                        {(summary?.sales?.openByOwner ?? []).slice(0, 12).map((row) => (
-                          <tr key={row.owner}><td>{row.owner}</td><td>{row.count}</td><td>{formatMoney(currency, row.value)}</td></tr>
-                        ))}
+                        {(summary?.sales?.openByOwner ?? []).slice(0, 12).map((row) => {
+                          const enquiry = (summary?.sales?.enquiryOwners ?? []).find((item) => item.owner === row.owner);
+                          const activity = (summary?.sales?.activityOwners ?? []).find((item) => item.owner === row.owner);
+                          const visit = (summary?.sales?.visitsCompleted ?? []).find((item) => item.assignee === row.owner);
+                          const overdue = (summary?.sales?.overdueFollowUps ?? []).find((item) => item.assignee === row.owner);
+                          const lost = (summary?.sales?.lostOwners ?? []).find((item) => item.owner === row.owner);
+                          return (
+                            <tr key={row.owner}>
+                              <td>{row.owner}</td>
+                              <td>{row.count}</td>
+                              <td>{formatMoney(currency, row.value)}</td>
+                              <td>{enquiry?.owned ?? 0}</td>
+                              <td>{activity?.count ?? 0}</td>
+                              <td>{visit?.count ?? 0}</td>
+                              <td>{overdue?.count ?? 0}</td>
+                              <td>{lost?.count ?? 0}</td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 )}
+                <p className="small muted" style={{ marginTop: 10 }}>
+                  For ranked scores, conversion, and per-executive drill-down open the{' '}
+                  <Link to="/dashboard/team-performance">Executive Performance</Link> workspace.
+                </p>
               </article>
             </div>
           ) : null}

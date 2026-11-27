@@ -3,6 +3,7 @@ import { HomePage } from '../pages/HomePage';
 import { LoginPage } from '../pages/LoginPage';
 import PrivacyPolicy from '../components/common/PrivacyPolicy';
 import { DashboardPage } from '../pages/DashboardPage';
+import { TeamPerformancePage } from '../pages/TeamPerformancePage';
 import { UsersPage } from '../pages/UsersPage';
 import { UserEditPage } from '../pages/UserEditPage';
 import { TeamsPage } from '../pages/TeamsPage';
@@ -39,6 +40,7 @@ export function AppRoutes() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<ProtectedRoute><CrmShell /></ProtectedRoute>}>
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/dashboard/team-performance" element={<ProtectedRoute permission="reports.read"><TeamPerformancePage /></ProtectedRoute>} />
           <Route path="/dashboard/accounts" element={<ProtectedRoute permission="accounts.read"><AccountsPage /></ProtectedRoute>} />
           <Route path="/dashboard/accounts/new" element={<ProtectedRoute permission="accounts.write"><AccountForm /></ProtectedRoute>} />
           <Route path="/dashboard/accounts/:id/edit" element={<ProtectedRoute permission="accounts.write"><AccountForm /></ProtectedRoute>} />

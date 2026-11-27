@@ -4,6 +4,7 @@ import { bestScope } from '../access/accessControl';
 import { salesReport, serviceReport } from '../pipeline/pipeline.service';
 import { getExecutive } from './dashboard.executive';
 import { getStats } from './dashboard.service';
+import { getTeamPerformance } from './dashboard.teamPerformance';
 
 export async function getExecutiveController(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -13,6 +14,23 @@ export async function getExecutiveController(req: Request, res: Response, next: 
     const year = typeof req.query.year === 'string' ? req.query.year : null;
     const data = await getExecutive({ id: req.user!.id, teamId: req.user!.teamId }, req.user?.permissions ?? [], { preset, from, to, year });
     sendSuccess(res, data, 'Executive dashboard');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getTeamPerformanceController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const preset = typeof req.query.preset === 'string' ? req.query.preset : 'this_month';
+    const from = typeof req.query.from === 'string' ? req.query.from : null;
+    const to = typeof req.query.to === 'string' ? req.query.to : null;
+    const year = typeof req.query.year === 'string' ? req.query.year : null;
+    const data = await getTeamPerformance(
+      { id: req.user!.id, teamId: req.user!.teamId },
+      req.user?.permissions ?? [],
+      { preset, from, to, year }
+    );
+    sendSuccess(res, data, 'Team performance');
   } catch (err) {
     next(err);
   }

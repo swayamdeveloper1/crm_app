@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   BarChart3, Building2, ClipboardList, Contact, Eye, FileText, FolderKanban, Inbox,
   LayoutDashboard, LayoutGrid, Library, LifeBuoy, MapPin, Menu, Moon, PanelLeft, PieChart, ScrollText,
-  Shield, Sun, Target, Users, UsersRound
+  Shield, Sun, Target, Trophy, Users, UsersRound
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../app/theme';
@@ -17,7 +17,10 @@ const SIDEBAR_KEY = 'crm.sidebar';
 type Item = { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean; permission?: string };
 
 const GROUPS: { label: string; items: Item[] }[] = [
-  { label: 'Overview', items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true }] },
+  { label: 'Overview', items: [
+    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/dashboard/team-performance', label: 'Executive Performance', icon: Trophy, permission: 'reports.read' }
+  ] },
   { label: 'Customers', items: [
     { to: '/dashboard/accounts', label: 'Accounts', icon: Building2, permission: 'accounts.read' },
     { to: '/dashboard/contacts', label: 'Contacts', icon: Contact, permission: 'contacts.read' },
