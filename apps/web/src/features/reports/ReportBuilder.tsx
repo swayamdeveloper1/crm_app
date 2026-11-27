@@ -1,8 +1,9 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Columns3, Download, FileSpreadsheet, RefreshCw, Save, Settings2, Trash2 } from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Columns3, Download, FileSpreadsheet, RefreshCw, RotateCcw, Save, Settings2, Trash2 } from 'lucide-react';
 import { API_BASE_URL } from '../../constants';
 import { apiRequest } from '../../services/api';
 import { formatMoney } from '../../lib/money';
+import { ExecutiveSelect, useExecutiveOptions } from '../../components/forms/ExecutiveSelect';
 import { AccountSelect, OwnerSelect } from '../../components/forms/LinkedSelects';
 import { ErrorState, LoadingState } from '../../components/crm/ListingState';
 
@@ -40,10 +41,21 @@ type Filters = {
   status: string;
   accountId: string;
   ownerId: string;
+  salesExecutiveId: string;
+  serviceExecutiveId: string;
   text: string;
 };
 
-const EMPTY_FILTERS: Filters = { from: '', to: '', status: '', accountId: '', ownerId: '', text: '' };
+const EMPTY_FILTERS: Filters = {
+  from: '',
+  to: '',
+  status: '',
+  accountId: '',
+  ownerId: '',
+  salesExecutiveId: '',
+  serviceExecutiveId: '',
+  text: ''
+};
 
 function cellValue(column: { id: string; type: string }, row: Record<string, unknown>, currency: string | null) {
   const value = row[column.id];
@@ -86,6 +98,8 @@ export function ReportBuilder({ exportSignal = 0 }: { exportSignal?: number }) {
   const [saveName, setSaveName] = useState('');
   const [notice, setNotice] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const execOptions = useExecutiveOptions();
+  const runSeqRef = useRef(0);
 
   useEffect(() => {
     apiRequest('/reports/builder/catalog')
@@ -112,9 +126,14 @@ export function ReportBuilder({ exportSignal = 0 }: { exportSignal?: number }) {
   );
   const template = catalog?.templates.find((item) => item.id === templateId) ?? null;
   const expectedColumns = previewColumns(template);
+  const skipTemplateResetRef = useRef(false);
 
   useEffect(() => {
     if (!template) return;
+    if (skipTemplateResetRef.current) {
+      skipTemplateResetRef.current = false;
+      return;
+    }
     setColumns(template.defaultColumns);
     setGroupBy('');
     setSortField(template.defaultSort.field);
@@ -123,41 +142,60 @@ export function ReportBuilder({ exportSignal = 0 }: { exportSignal?: number }) {
     setResult(null);
   }, [templateId]);
 
-  const payload = () => ({
-    templateId,
-    columns,
-    groupBy: groupBy || null,
-    sortField,
-    sortDirection,
-    page,
-    pageSize: 25,
-    filters: {
-      from: filters.from || null,
-      to: filters.to || null,
-      status: filters.status || null,
-      accountId: filters.accountId || null,
-      ownerId: filters.ownerId || null,
-      text: filters.text || null
+  const buildPayload = (
+    override?: {
+      templateId?: string;
+      columns?: string[];
+      filters?: Filters;
+      groupBy?: string;
+      sortField?: string;
+      sortDirection?: 'asc' | 'desc';
+      page?: number;
     }
-  });
+  ) => {
+    const f = override?.filters ?? filters;
+    return {
+      templateId: override?.templateId ?? templateId,
+      columns: override?.columns ?? columns,
+      groupBy: (override?.groupBy ?? groupBy) || null,
+      sortField: override?.sortField ?? sortField,
+      sortDirection: override?.sortDirection ?? sortDirection,
+      page: override?.page ?? page,
+      pageSize: 25,
+      filters: {
+        from: f.from || null,
+        to: f.to || null,
+        status: f.status || null,
+        accountId: f.accountId || null,
+        ownerId: f.ownerId || null,
+        salesExecutiveId: f.salesExecutiveId || null,
+        serviceExecutiveId: f.serviceExecutiveId || null,
+        text: f.text || null
+      }
+    };
+  };
 
-  const run = async (nextPage = page) => {
-    if (!templateId) return;
+  const run = async (nextPage = page, override?: Parameters<typeof buildPayload>[0]) => {
+    const targetTemplate = override?.templateId ?? templateId;
+    if (!targetTemplate) return;
+    const seq = ++runSeqRef.current;
     setLoading(true);
     setError('');
     setNotice('');
     try {
       const res = await apiRequest('/reports/builder/run', {
         method: 'POST',
-        body: JSON.stringify({ ...payload(), page: nextPage })
+        body: JSON.stringify(buildPayload({ ...override, page: nextPage }))
       });
+      if (seq !== runSeqRef.current) return;
       setResult(res.data as RunResult);
       setPage(nextPage);
     } catch (err: unknown) {
+      if (seq !== runSeqRef.current) return;
       setResult(null);
       setError(err instanceof Error ? err.message : 'The report could not be generated');
     } finally {
-      setLoading(false);
+      if (seq === runSeqRef.current) setLoading(false);
     }
   };
 
@@ -189,7 +227,7 @@ export function ReportBuilder({ exportSignal = 0 }: { exportSignal?: number }) {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
       },
-      body: JSON.stringify({ ...payload(), page: 1, pageSize: 100 })
+      body: JSON.stringify({ ...buildPayload({ page: 1 }), pageSize: 100 })
     });
     if (!response.ok) {
       setError('The CSV export could not be created');
@@ -231,26 +269,40 @@ export function ReportBuilder({ exportSignal = 0 }: { exportSignal?: number }) {
 
   const openSaved = (item: Saved) => {
     const config = item.config ?? {};
-    setTemplateId(item.templateId);
     const found = catalog?.templates.find((row) => row.id === item.templateId);
+    const nextCols = Array.isArray(config.columns) ? config.columns.map(String) : (found?.defaultColumns ?? columns);
+    const rawFilters = (config.filters && typeof config.filters === 'object' ? config.filters : {}) as Partial<Filters>;
+    const nextFilters: Filters = {
+      from: String(rawFilters.from ?? ''),
+      to: String(rawFilters.to ?? ''),
+      status: String(rawFilters.status ?? ''),
+      accountId: String(rawFilters.accountId ?? ''),
+      ownerId: String(rawFilters.ownerId ?? ''),
+      salesExecutiveId: String(rawFilters.salesExecutiveId ?? ''),
+      serviceExecutiveId: String(rawFilters.serviceExecutiveId ?? ''),
+      text: String(rawFilters.text ?? '')
+    };
+    const nextGroupBy = String(config.groupBy ?? '');
+    const nextSortField = String(config.sortField ?? found?.defaultSort.field ?? '');
+    const nextSortDir: 'asc' | 'desc' = config.sortDirection === 'asc' ? 'asc' : 'desc';
+
+    if (item.templateId !== templateId) skipTemplateResetRef.current = true;
+    setTemplateId(item.templateId);
     if (found) setCategory(found.category);
-    if (Array.isArray(config.columns)) setColumns(config.columns.map(String));
-    if (config.filters && typeof config.filters === 'object') {
-      const next = config.filters as Partial<Filters>;
-      setFilters({
-        from: String(next.from ?? ''),
-        to: String(next.to ?? ''),
-        status: String(next.status ?? ''),
-        accountId: String(next.accountId ?? ''),
-        ownerId: String(next.ownerId ?? ''),
-        text: String(next.text ?? '')
-      });
-    }
-    setGroupBy(String(config.groupBy ?? ''));
-    setSortField(String(config.sortField ?? found?.defaultSort.field ?? ''));
-    setSortDirection(config.sortDirection === 'asc' ? 'asc' : 'desc');
+    setColumns(nextCols);
+    setFilters(nextFilters);
+    setGroupBy(nextGroupBy);
+    setSortField(nextSortField);
+    setSortDirection(nextSortDir);
     setSaveName(item.name);
-    setTimeout(() => run(1), 0);
+    void run(1, {
+      templateId: item.templateId,
+      columns: nextCols,
+      filters: nextFilters,
+      groupBy: nextGroupBy,
+      sortField: nextSortField,
+      sortDirection: nextSortDir
+    });
   };
 
   const removeSaved = async (id: string) => {
@@ -280,6 +332,22 @@ export function ReportBuilder({ exportSignal = 0 }: { exportSignal?: number }) {
               {templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
+          <ExecutiveSelect
+            kind="sales"
+            value={filters.salesExecutiveId}
+            executives={execOptions.directory.salesExecutives}
+            status={execOptions.status}
+            canFilter={execOptions.directory.canFilterSales}
+            onChange={(salesExecutiveId) => setFilters((current) => ({ ...current, salesExecutiveId }))}
+          />
+          <ExecutiveSelect
+            kind="service"
+            value={filters.serviceExecutiveId}
+            executives={execOptions.directory.serviceExecutives}
+            status={execOptions.status}
+            canFilter={execOptions.directory.canFilterService}
+            onChange={(serviceExecutiveId) => setFilters((current) => ({ ...current, serviceExecutiveId }))}
+          />
           {template?.filters.map((filter) => {
             if (filter.type === 'date') {
               const key = filter.id as 'from' | 'to';
@@ -320,8 +388,8 @@ export function ReportBuilder({ exportSignal = 0 }: { exportSignal?: number }) {
             <button className="btn btn-primary rb-apply" type="submit" disabled={loading || columns.length === 0}>
               {loading ? 'Generating…' : 'Apply'}
             </button>
-            <button className="icon-btn" type="button" aria-label="Clear filters" onClick={clearFilters}>
-              <RefreshCw size={14} />
+            <button className="btn btn-outline btn-sm" type="button" onClick={clearFilters}>
+              <RotateCcw size={14} /> Reset Filters
             </button>
           </div>
         </div>

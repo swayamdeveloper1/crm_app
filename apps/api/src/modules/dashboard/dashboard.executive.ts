@@ -21,6 +21,9 @@ export type ExecutiveQuery = {
   year?: string | null;
   teamId?: string | null;
   employeeId?: string | null;
+  salesExecutiveId?: string | null;
+  serviceExecutiveId?: string | null;
+  accountId?: string | null;
 };
 
 function isPreset(value: string): value is Preset {
@@ -571,7 +574,10 @@ export async function getExecutive(actor: Actor, permissions: PermissionGrant[],
   if (!isPreset(requested)) throw new AppError('Choose a valid date range', 400);
   const { filters, meta: filterMeta } = await resolveDashFilters(actor, permissions, {
     teamId: input.teamId ?? null,
-    employeeId: input.employeeId ?? null
+    employeeId: input.employeeId ?? null,
+    salesExecutiveId: input.salesExecutiveId ?? null,
+    serviceExecutiveId: input.serviceExecutiveId ?? null,
+    accountId: input.accountId ?? null
   });
   const clock = await query<{ timezone: string; today: string; currency_code: string }>(
     `SELECT timezone, to_char((CURRENT_TIMESTAMP AT TIME ZONE timezone)::date, 'YYYY-MM-DD') AS today, currency_code
@@ -962,7 +968,15 @@ export async function getExecutive(actor: Actor, permissions: PermissionGrant[],
   const businessYear = requested === 'financial_year' ? Number(range.from.slice(0, 4)) : financialYearStart(today);
   const [sales, service, actionItems, activities, business] = await Promise.all([
     performance(),
-    readable(complaintScope) ? serviceReport(complaintScope, actor, { from: range.from, to: range.to }) : Promise.resolve(null),
+    readable(complaintScope)
+      ? serviceReport(complaintScope, actor, {
+          from: range.from,
+          to: range.to,
+          assigneeId: filters.serviceExecutiveId ?? filters.employeeId ?? null,
+          teamId: filters.teamId,
+          accountId: filters.accountId ?? null
+        })
+      : Promise.resolve(null),
     actions(),
     recent(),
     getBusiness(actor, permissions, timezone, today, businessYear, clock.rows[0]?.currency_code ?? null, filters)

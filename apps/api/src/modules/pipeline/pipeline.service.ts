@@ -1221,6 +1221,9 @@ type ReportFilters = {
   status?: string | null;
   assigneeId?: string | null;
   priorityId?: string | null;
+  salesExecutiveId?: string | null;
+  serviceExecutiveId?: string | null;
+  accountId?: string | null;
 };
 
 function dubaiWindow(column: string, params: unknown[], from: string | null, to: string | null) {
@@ -1241,18 +1244,44 @@ function dateSpan(column: string, params: unknown[], from: string | null, to: st
 export async function salesReport(scope: PermissionScope, actor: Actor, filters: ReportFilters = {}) {
   const from = filters.from ?? null;
   const to = filters.to ?? null;
+  const salesId = filters.salesExecutiveId ?? filters.ownerId ?? null;
+  const serviceId = filters.serviceExecutiveId ?? null;
+  const accountId = filters.accountId ?? null;
   const { query } = await import('../../config/database');
   const narrow = (params: unknown[], alias: 'e' | 'o' | 'v' | 'k' | 'q' | 's', ownerColumn: string, withStatus = false) => {
     const clause = scopeClause(scope, actor, params, alias);
-    params.push(filters.ownerId ?? null, filters.teamId ?? null);
-    const owner = params.length - 1;
-    const team = params.length;
-    let sql = `${clause} AND ($${owner}::uuid IS NULL OR ${ownerColumn} = $${owner}::uuid) AND ($${team}::uuid IS NULL OR ${alias}.team_id = $${team}::uuid)`;
+    params.push(salesId, filters.teamId ?? null, accountId);
+    const owner = params.length - 2;
+    const team = params.length - 1;
+    const acct = params.length;
+    let sql = `${clause} AND ($${owner}::uuid IS NULL OR ${ownerColumn} = $${owner}::uuid) AND ($${team}::uuid IS NULL OR ${alias}.team_id = $${team}::uuid) AND ($${acct}::uuid IS NULL OR ${alias}.account_id = $${acct}::uuid)`;
+    if (alias === 'k' && salesId) {
+      sql += ` AND k.complaint_id IS NULL`;
+    } else if (alias === 'v' && salesId) {
+      sql += ` AND v.complaint_id IS NULL`;
+    }
     if (withStatus) {
       params.push(filters.status ?? null);
       sql += ` AND ($${params.length}::varchar IS NULL OR ${alias}.status = $${params.length}::varchar)`;
     }
     return sql;
+  };
+  const narrowTasks = (params: unknown[]) => {
+    const clause = scopeClause(scope, actor, params, 'k');
+    params.push(salesId, serviceId, filters.teamId ?? null, accountId);
+    const sIdx = params.length - 3;
+    const svcIdx = params.length - 2;
+    const teamIdx = params.length - 1;
+    const acctIdx = params.length;
+    let execSql = 'TRUE';
+    if (salesId && serviceId) {
+      execSql = `((k.assignee_user_id = $${sIdx}::uuid AND k.complaint_id IS NULL) OR (k.assignee_user_id = $${svcIdx}::uuid AND k.complaint_id IS NOT NULL))`;
+    } else if (salesId) {
+      execSql = `k.assignee_user_id = $${sIdx}::uuid AND k.complaint_id IS NULL`;
+    } else if (serviceId) {
+      execSql = `k.assignee_user_id = $${svcIdx}::uuid AND k.complaint_id IS NOT NULL`;
+    }
+    return `${clause} AND ${execSql} AND ($${teamIdx}::uuid IS NULL OR k.team_id = $${teamIdx}::uuid) AND ($${acctIdx}::uuid IS NULL OR k.account_id = $${acctIdx}::uuid)`;
   };
   const opportunityParams: unknown[] = [];
   const taskParams: unknown[] = [];
@@ -1284,7 +1313,7 @@ export async function salesReport(scope: PermissionScope, actor: Actor, filters:
   };
   const [pipeline, tasks, quotes, enquiries, sources, categories, owners, openOwners, openTeams, activities, revenue, ageing, closureMonths, performance, forecastMonths, forecastStages, forecastOwners, wonValue, enquiryOwners, created, activityOwners, visits, followUps] = await inBatches([
     () => query(`SELECT s.code, s.label, COUNT(*)::int AS count, COALESCE(SUM(o.expected_value), 0)::text AS value FROM opportunities o JOIN opportunity_stages s ON s.id = o.stage_id WHERE ${narrow(opportunityParams, 'o', 'o.owner_user_id', true)} GROUP BY s.code, s.label ORDER BY s.code`, opportunityParams),
-    () => query(`SELECT COUNT(*) FILTER (WHERE k.status IN ('OPEN','IN_PROGRESS'))::int AS open, COUNT(*) FILTER (WHERE k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP)::int AS overdue, COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP)::int AS overdue_follow_ups, COUNT(*) FILTER (WHERE k.source = 'ENQUIRY_FOLLOW_UP' AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP)::int AS overdue_enquiry_follow_ups FROM tasks k WHERE ${narrow(taskParams, 'k', 'k.owner_user_id')}`, taskParams),
+    () => query(`SELECT COUNT(*) FILTER (WHERE k.status IN ('OPEN','IN_PROGRESS'))::int AS open, COUNT(*) FILTER (WHERE k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP)::int AS overdue, COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP)::int AS overdue_follow_ups, COUNT(*) FILTER (WHERE k.source = 'ENQUIRY_FOLLOW_UP' AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP)::int AS overdue_enquiry_follow_ups FROM tasks k WHERE ${narrowTasks(taskParams)}`, taskParams),
     () => query(`SELECT q.status, COUNT(*)::int AS count, COALESCE(SUM(q.grand_total), 0)::text AS value FROM quotations q WHERE ${narrow(quotationParams, 'q', 'q.owner_user_id')} GROUP BY q.status ORDER BY q.status`, quotationParams),
     () => query(`SELECT e.status, COUNT(*)::int AS count FROM enquiries e WHERE ${narrow(enquiryParams, 'e', 'e.owner_user_id')} GROUP BY e.status ORDER BY e.status`, enquiryParams),
     () => query(`SELECT s.label, COUNT(*)::int AS count FROM enquiries e JOIN enquiry_sources s ON s.id = e.source_id WHERE ${narrow(sourceParams, 'e', 'e.owner_user_id')} GROUP BY s.label ORDER BY s.label`, sourceParams),
@@ -1304,8 +1333,8 @@ export async function salesReport(scope: PermissionScope, actor: Actor, filters:
     () => query(`SELECT u.full_name AS owner, COUNT(*)::int AS owned, COUNT(*) FILTER (WHERE e.status = 'ASSIGNED')::int AS assigned, COUNT(*) FILTER (WHERE e.status IN ('QUALIFIED','CONVERTED'))::int AS qualified FROM enquiries e JOIN users u ON u.id = e.owner_user_id WHERE ${narrow(enquiryOwnerParams, 'e', 'e.owner_user_id')} AND ${dubaiWindow('e.created_at', enquiryOwnerParams, from, to)} GROUP BY u.full_name ORDER BY u.full_name`, enquiryOwnerParams),
     () => query(`SELECT u.full_name AS creator, COUNT(*)::int AS count FROM opportunities o JOIN users u ON u.id = o.created_by WHERE ${narrow(createdParams, 'o', 'o.owner_user_id', true)} AND ${dubaiWindow('o.created_at', createdParams, from, to)} GROUP BY u.full_name ORDER BY u.full_name`, createdParams),
     () => query(`SELECT u.full_name AS owner, COUNT(*)::int AS count FROM activities v JOIN users u ON u.id = v.owner_user_id WHERE ${narrow(activityOwnerParams, 'v', 'v.owner_user_id')} AND ${dubaiWindow('v.occurred_at', activityOwnerParams, from, to)} GROUP BY u.full_name ORDER BY u.full_name`, activityOwnerParams),
-    () => query(`SELECT u.full_name AS assignee, COUNT(*)::int AS count FROM visits s JOIN users u ON u.id = s.assignee_user_id WHERE s.status = 'COMPLETED' AND ${narrow(visitParams, 's', 's.owner_user_id')} AND ${dubaiWindow('COALESCE(s.checked_out_at, s.updated_at)', visitParams, from, to)} GROUP BY u.full_name ORDER BY u.full_name`, visitParams),
-    () => query(`SELECT u.full_name AS assignee, COUNT(*)::int AS count FROM tasks k JOIN users u ON u.id = k.assignee_user_id WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP AND ${narrow(followParams, 'k', 'k.owner_user_id')} GROUP BY u.full_name ORDER BY u.full_name`, followParams)
+    () => query(`SELECT u.full_name AS assignee, COUNT(*)::int AS count FROM visits s JOIN users u ON u.id = s.assignee_user_id WHERE s.status = 'COMPLETED' AND ${narrow(visitParams, 's', 's.assignee_user_id')} AND ${dubaiWindow('COALESCE(s.checked_out_at, s.updated_at)', visitParams, from, to)} GROUP BY u.full_name ORDER BY u.full_name`, visitParams),
+    () => query(`SELECT u.full_name AS assignee, COUNT(*)::int AS count FROM tasks k JOIN users u ON u.id = k.assignee_user_id WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP AND ${narrowTasks(followParams)} GROUP BY u.full_name ORDER BY u.full_name`, followParams)
   ]);
   const lostPeriod = (params: unknown[]) => `${narrow(params, 'o', 'o.owner_user_id', true)} AND o.status = 'LOST' AND ${dubaiWindow('o.closed_at', params, from, to)}`;
   const reasonParams: unknown[] = [];
@@ -1330,10 +1359,10 @@ export async function salesReport(scope: PermissionScope, actor: Actor, filters:
   const activityAccountParams: unknown[] = [];
   const activityProjectParams: unknown[] = [];
   const [taskStatuses, taskAssignees, taskTeams, followSummary, activityTypes, activityAccounts, activityProjects] = await inBatches([
-    () => query(`SELECT k.status, COUNT(*)::int AS count FROM tasks k WHERE ${narrow(taskStatusParams, 'k', 'k.owner_user_id')} GROUP BY k.status ORDER BY k.status`, taskStatusParams),
-    () => query(`SELECT u.full_name AS assignee, COUNT(*)::int AS count FROM tasks k JOIN users u ON u.id = k.assignee_user_id WHERE ${narrow(taskAssigneeParams, 'k', 'k.owner_user_id')} GROUP BY u.full_name ORDER BY u.full_name`, taskAssigneeParams),
-    () => query(`SELECT COALESCE(t.name, 'No team') AS team, COUNT(*)::int AS count FROM tasks k LEFT JOIN teams t ON t.id = k.team_id WHERE ${narrow(taskTeamParams, 'k', 'k.owner_user_id')} GROUP BY t.name ORDER BY t.name`, taskTeamParams),
-    () => query(`SELECT COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at >= CURRENT_TIMESTAMP)::int AS upcoming, COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP)::int AS overdue, COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status = 'COMPLETED')::int AS completed FROM tasks k WHERE ${narrow(followSummaryParams, 'k', 'k.owner_user_id')}`, followSummaryParams),
+    () => query(`SELECT k.status, COUNT(*)::int AS count FROM tasks k WHERE ${narrowTasks(taskStatusParams)} GROUP BY k.status ORDER BY k.status`, taskStatusParams),
+    () => query(`SELECT u.full_name AS assignee, COUNT(*)::int AS count FROM tasks k JOIN users u ON u.id = k.assignee_user_id WHERE ${narrowTasks(taskAssigneeParams)} GROUP BY u.full_name ORDER BY u.full_name`, taskAssigneeParams),
+    () => query(`SELECT COALESCE(t.name, 'No team') AS team, COUNT(*)::int AS count FROM tasks k LEFT JOIN teams t ON t.id = k.team_id WHERE ${narrowTasks(taskTeamParams)} GROUP BY t.name ORDER BY t.name`, taskTeamParams),
+    () => query(`SELECT COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at >= CURRENT_TIMESTAMP)::int AS upcoming, COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP)::int AS overdue, COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status = 'COMPLETED')::int AS completed FROM tasks k WHERE ${narrowTasks(followSummaryParams)}`, followSummaryParams),
     () => query(`SELECT t.label, COUNT(*)::int AS count FROM activities v JOIN activity_types t ON t.id = v.activity_type_id WHERE ${narrow(activityTypeParams, 'v', 'v.owner_user_id')} AND ${dubaiWindow('v.occurred_at', activityTypeParams, from, to)} GROUP BY t.label ORDER BY t.label`, activityTypeParams),
     () => query(`SELECT a.display_name AS account, COUNT(*)::int AS count FROM activities v JOIN accounts a ON a.id = v.account_id WHERE ${narrow(activityAccountParams, 'v', 'v.owner_user_id')} AND ${dubaiWindow('v.occurred_at', activityAccountParams, from, to)} GROUP BY a.display_name ORDER BY count DESC LIMIT 50`, activityAccountParams),
     () => query(`SELECT COALESCE(p.name, 'No project') AS project, COUNT(*)::int AS count FROM activities v LEFT JOIN projects p ON p.id = v.project_id WHERE ${narrow(activityProjectParams, 'v', 'v.owner_user_id')} AND ${dubaiWindow('v.occurred_at', activityProjectParams, from, to)} GROUP BY p.name ORDER BY count DESC LIMIT 50`, activityProjectParams)
@@ -1373,16 +1402,51 @@ export async function taskActivityReport(taskScope: PermissionScope, activitySco
   const { query } = await import('../../config/database');
   const from = filters.from ?? null;
   const to = filters.to ?? null;
+  const serviceId = filters.serviceExecutiveId ?? filters.assigneeId ?? null;
+  const salesId = filters.salesExecutiveId ?? filters.ownerId ?? null;
+  const accountId = filters.accountId ?? null;
+  const teamId = filters.teamId ?? null;
+  const taskFilter = (params: unknown[]) => {
+    const base = scopeClause(taskScope, actor, params, 'k');
+    params.push(serviceId, salesId, teamId, accountId);
+    const svc = params.length - 3;
+    const sls = params.length - 2;
+    const tm = params.length - 1;
+    const acct = params.length;
+    let execSql = 'TRUE';
+    if (salesId && serviceId) {
+      execSql = `((k.assignee_user_id = $${sls}::uuid AND k.complaint_id IS NULL) OR (k.assignee_user_id = $${svc}::uuid AND k.complaint_id IS NOT NULL))`;
+    } else if (serviceId) {
+      execSql = `k.assignee_user_id = $${svc}::uuid`;
+    } else if (salesId) {
+      execSql = `k.assignee_user_id = $${sls}::uuid AND k.complaint_id IS NULL`;
+    }
+    return `${base} AND ${execSql} AND ($${tm}::uuid IS NULL OR k.team_id = $${tm}::uuid) AND ($${acct}::uuid IS NULL OR k.account_id = $${acct}::uuid)`;
+  };
   const taskStatusParams: unknown[] = [];
   const followSummaryParams: unknown[] = [];
-  const taskWhere = scopeClause(taskScope, actor, taskStatusParams, 'k');
-  const followWhere = scopeClause(taskScope, actor, followSummaryParams, 'k');
+  const taskWhere = taskFilter(taskStatusParams);
+  const followWhere = taskFilter(followSummaryParams);
   const statuses = await query(`SELECT k.status, COUNT(*)::int AS count FROM tasks k WHERE ${taskWhere} GROUP BY k.status ORDER BY k.status`, taskStatusParams);
   const follow = await query<{ upcoming: number; overdue: number; completed: number }>(`SELECT COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at >= CURRENT_TIMESTAMP)::int AS upcoming, COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status IN ('OPEN','IN_PROGRESS') AND k.due_at < CURRENT_TIMESTAMP)::int AS overdue, COUNT(*) FILTER (WHERE k.source IN ('ENQUIRY_FOLLOW_UP','OPPORTUNITY_FOLLOW_UP') AND k.status = 'COMPLETED')::int AS completed FROM tasks k WHERE ${followWhere}`, followSummaryParams);
   let activityTypes: Array<{ label: string; count: number }> = [];
   if (activityScope && activityScope !== 'NONE') {
     const activityParams: unknown[] = [];
-    const activityWhere = scopeClause(activityScope, actor, activityParams, 'v');
+    const baseAct = scopeClause(activityScope, actor, activityParams, 'v');
+    activityParams.push(salesId, serviceId, teamId, accountId);
+    const sls = activityParams.length - 3;
+    const svc = activityParams.length - 2;
+    const tm = activityParams.length - 1;
+    const acct = activityParams.length;
+    let execAct = 'TRUE';
+    if (salesId && serviceId) {
+      execAct = `((v.owner_user_id = $${sls}::uuid AND v.complaint_id IS NULL) OR (v.owner_user_id = $${svc}::uuid AND v.complaint_id IS NOT NULL))`;
+    } else if (serviceId) {
+      execAct = `v.owner_user_id = $${svc}::uuid AND v.complaint_id IS NOT NULL`;
+    } else if (salesId) {
+      execAct = `v.owner_user_id = $${sls}::uuid AND v.complaint_id IS NULL`;
+    }
+    const activityWhere = `${baseAct} AND ${execAct} AND ($${tm}::uuid IS NULL OR v.team_id = $${tm}::uuid) AND ($${acct}::uuid IS NULL OR v.account_id = $${acct}::uuid)`;
     const types = await query<{ label: string; count: number }>(`SELECT t.label, COUNT(*)::int AS count FROM activities v JOIN activity_types t ON t.id = v.activity_type_id WHERE ${activityWhere} AND ${dubaiWindow('v.occurred_at', activityParams, from, to)} GROUP BY t.label ORDER BY t.label`, activityParams);
     activityTypes = types.rows;
   }
@@ -1402,14 +1466,16 @@ export async function serviceReport(scope: PermissionScope, actor: Actor, filter
   const { query } = await import('../../config/database');
   const params: unknown[] = [];
   const where = scopeClause(scope, actor, params, 'c');
-  params.push(filters.from ?? null, filters.to ?? null, filters.assigneeId ?? null, filters.teamId ?? null, filters.priorityId ?? null);
-  const start = params.length - 4;
-  const end = params.length - 3;
-  const assignee = params.length - 2;
-  const team = params.length - 1;
-  const priority = params.length;
+  const serviceAssignee = filters.serviceExecutiveId ?? filters.assigneeId ?? null;
+  params.push(filters.from ?? null, filters.to ?? null, serviceAssignee, filters.teamId ?? null, filters.priorityId ?? null, filters.accountId ?? null);
+  const start = params.length - 5;
+  const end = params.length - 4;
+  const assignee = params.length - 3;
+  const team = params.length - 2;
+  const priority = params.length - 1;
+  const account = params.length;
   const zone = `(SELECT timezone FROM organization_profile LIMIT 1)`;
-  const periodSql = `${where} AND ($${start}::date IS NULL OR c.created_at >= ($${start}::timestamp AT TIME ZONE ${zone})) AND ($${end}::date IS NULL OR c.created_at < (($${end}::date + 1)::timestamp AT TIME ZONE ${zone})) AND ($${assignee}::uuid IS NULL OR c.assignee_user_id = $${assignee}::uuid) AND ($${team}::uuid IS NULL OR c.team_id = $${team}::uuid) AND ($${priority}::uuid IS NULL OR c.priority_id = $${priority}::uuid)`;
+  const periodSql = `${where} AND ($${start}::date IS NULL OR c.created_at >= ($${start}::timestamp AT TIME ZONE ${zone})) AND ($${end}::date IS NULL OR c.created_at < (($${end}::date + 1)::timestamp AT TIME ZONE ${zone})) AND ($${assignee}::uuid IS NULL OR c.assignee_user_id = $${assignee}::uuid) AND ($${team}::uuid IS NULL OR c.team_id = $${team}::uuid) AND ($${priority}::uuid IS NULL OR c.priority_id = $${priority}::uuid) AND ($${account}::uuid IS NULL OR c.account_id = $${account}::uuid)`;
   const responseDeadline = `c.created_at + make_interval(hours => p.response_hours)`;
   const resolutionPause = `COALESCE(c.pause_seconds_at_resolution, c.sla_paused_seconds + CASE WHEN c.status = 'WAITING' AND c.waiting_started_at IS NOT NULL THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - c.waiting_started_at))))::int ELSE 0 END)`;
   const resolutionDeadline = `c.created_at + make_interval(hours => p.resolution_hours) + make_interval(secs => ${resolutionPause})`;

@@ -270,6 +270,12 @@ function optionalId(value: unknown, label: string) {
   return value;
 }
 
+function optionalRawUuid(value: unknown, label: string) {
+  if (typeof value !== 'string' || value === '') return null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new AppError(`Choose a valid ${label}`, 400);
+  return value;
+}
+
 function reportFilters(req: Request) {
   const from = typeof req.query.from === 'string' && req.query.from ? req.query.from : null;
   const to = typeof req.query.to === 'string' && req.query.to ? req.query.to : null;
@@ -281,20 +287,39 @@ function reportFilters(req: Request) {
     ownerId: optionalId(req.query.ownerId, 'owner'),
     teamId: optionalId(req.query.teamId, 'team'),
     assigneeId: optionalId(req.query.assigneeId, 'assignee'),
-    priorityId: optionalId(req.query.priorityId, 'priority')
+    priorityId: optionalId(req.query.priorityId, 'priority'),
+    salesExecutiveId: optionalRawUuid(req.query.salesExecutiveId, 'sales executive'),
+    serviceExecutiveId: optionalRawUuid(req.query.serviceExecutiveId, 'service executive'),
+    accountId: optionalRawUuid(req.query.accountId, 'account')
   };
 }
 
 export async function report(req: Request, res: Response, next: NextFunction) {
   try {
-    const salesScope = bestScope(req.user?.permissions ?? [], 'opportunities.read');
-    const serviceScope = bestScope(req.user?.permissions ?? [], 'complaints.read');
+    const permissions = req.user?.permissions ?? [];
+    const currentActor = actor(req);
+    const salesScope = bestScope(permissions, 'opportunities.read');
+    const serviceScope = bestScope(permissions, 'complaints.read');
     const filters = reportFilters(req);
-    const sales = salesScope && salesScope !== 'NONE' ? await salesReport(salesScope, actor(req), filters) : null;
-    const service = serviceScope && serviceScope !== 'NONE' ? await serviceReport(serviceScope, actor(req), filters) : null;
-    const taskScope = bestScope(req.user?.permissions ?? [], 'tasks.read');
-    const activityScope = bestScope(req.user?.permissions ?? [], 'activities.read');
-    const work = !sales && taskScope && taskScope !== 'NONE' ? await taskActivityReport(taskScope, activityScope, actor(req), filters) : null;
+    const { resolveExecutiveAccess } = await import('../dashboard/executives');
+    const [validatedSalesId, validatedOwnerId, validatedServiceId, validatedAssigneeId] = await Promise.all([
+      resolveExecutiveAccess(currentActor, permissions, 'sales', filters.salesExecutiveId),
+      resolveExecutiveAccess(currentActor, permissions, 'sales', filters.ownerId, { requireMatchingRole: false }),
+      resolveExecutiveAccess(currentActor, permissions, 'service', filters.serviceExecutiveId),
+      resolveExecutiveAccess(currentActor, permissions, 'service', filters.assigneeId, { requireMatchingRole: false })
+    ]);
+    const scopedFilters = {
+      ...filters,
+      salesExecutiveId: validatedSalesId,
+      ownerId: validatedOwnerId,
+      serviceExecutiveId: validatedServiceId,
+      assigneeId: validatedAssigneeId
+    };
+    const sales = salesScope && salesScope !== 'NONE' ? await salesReport(salesScope, currentActor, scopedFilters) : null;
+    const service = serviceScope && serviceScope !== 'NONE' ? await serviceReport(serviceScope, currentActor, scopedFilters) : null;
+    const taskScope = bestScope(permissions, 'tasks.read');
+    const activityScope = bestScope(permissions, 'activities.read');
+    const work = !sales && taskScope && taskScope !== 'NONE' ? await taskActivityReport(taskScope, activityScope, currentActor, scopedFilters) : null;
     sendSuccess(res, { sales, service, work }, 'Report retrieved');
   } catch (error) { next(error); }
 }

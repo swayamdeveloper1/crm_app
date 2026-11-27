@@ -25,3 +25,39 @@ test('dashWhere for OWN scope still binds the actor and can narrow to an employe
   assert.match(filtered, /assignee_user_id/);
   assert.ok(narrowed.includes('exec-2'));
 });
+
+test('dashWhere applies salesExecutiveId, serviceExecutiveId, and accountId cleanly per entity', () => {
+  const oppParams: unknown[] = [];
+  const oppWhere = dashWhere('ALL', { id: 'admin-1', teamId: null }, oppParams, 'o', {
+    teamId: null,
+    employeeId: null,
+    salesExecutiveId: 'sales-1',
+    serviceExecutiveId: 'svc-1',
+    accountId: 'acc-1'
+  });
+  assert.match(oppWhere, /o\.account_id = \$/);
+  assert.match(oppWhere, /o\.owner_user_id = \$/);
+  assert.equal(oppParams.includes('svc-1'), false);
+
+  const compParams: unknown[] = [];
+  const compWhere = dashWhere('ALL', { id: 'admin-1', teamId: null }, compParams, 'c', {
+    teamId: null,
+    employeeId: null,
+    salesExecutiveId: 'sales-1',
+    serviceExecutiveId: 'svc-1',
+    accountId: 'acc-1'
+  });
+  assert.match(compWhere, /c\.account_id = \$/);
+  assert.match(compWhere, /c\.assignee_user_id = \$/);
+  assert.equal(compParams.includes('sales-1'), false);
+
+  const taskParams: unknown[] = [];
+  const taskWhere = dashWhere('ALL', { id: 'admin-1', teamId: null }, taskParams, 'k', {
+    teamId: null,
+    employeeId: null,
+    salesExecutiveId: 'sales-1',
+    serviceExecutiveId: 'svc-1'
+  });
+  assert.match(taskWhere, /k\.assignee_user_id = \$\d+ AND k\.complaint_id IS NULL/);
+  assert.match(taskWhere, /k\.assignee_user_id = \$\d+ AND k\.complaint_id IS NOT NULL/);
+});

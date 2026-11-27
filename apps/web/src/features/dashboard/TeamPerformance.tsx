@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowDownWideNarrow, ArrowUpRight, ArrowUpWideNarrow,
-  BadgeCheck, BarChart3, ClipboardList, GitCompare, MapPin, Minus, RefreshCw, Target, TrendingUp,
-  Trophy, Users
+  BadgeCheck, BarChart3, CheckCircle2, ClipboardList, Clock3, GitCompare, MapPin, Minus,
+  RefreshCw, RotateCcw, ShieldAlert, Target, TrendingUp, Trophy, Users, Wrench
 } from 'lucide-react';
+import { ExecutiveSelect, type ExecutiveOption, useExecutiveOptions } from '../../components/forms/ExecutiveSelect';
 import { useFetch } from '../../hooks/useFetch';
 import { formatMoney } from '../../lib/money';
 
@@ -59,12 +60,38 @@ type Executive = {
   attention: 'overdue_followups' | 'low_conversion' | null;
 };
 
+type ServiceExecutiveRow = {
+  userId: string;
+  name: string;
+  assigned: number;
+  open: number;
+  resolved: number;
+  overdue: number;
+  responseAttainment: number | null;
+  resolutionAttainment: number | null;
+  averageResponseHours: string | null;
+  averageResolutionHours: string | null;
+};
+
 type TeamPerformanceData = {
   refreshedAt: string;
   currencyCode: string | null;
   timezone: string;
   range: { from: string; to: string; preset: string; previousFrom: string; previousTo: string };
+  filters?: {
+    canFilterSales: boolean;
+    canFilterService: boolean;
+    salesExecutives: ExecutiveOption[];
+    serviceExecutives: ExecutiveOption[];
+    applied: { salesExecutiveId: string | null; serviceExecutiveId: string | null };
+  };
   team: { id: string | null; memberCount: number; executiveCount: number };
+  salesTarget?: {
+    configured: boolean;
+    targetValue: string | null;
+    achievedValue: string;
+    achievementPercent: number | null;
+  };
   insights: {
     topPerformer: { userId: string; name: string; performanceScore: number; wonValue: string } | null;
     averageScore: number;
@@ -124,6 +151,85 @@ type TeamPerformanceData = {
     conversionRate: number | null;
   }>;
   executives: Executive[];
+  recentOpportunities?: Array<{
+    id: string;
+    opportunityNo: string;
+    title: string;
+    accountName: string;
+    stageLabel: string;
+    status: string;
+    expectedValue: string;
+    expectedCloseDate: string | null;
+    closedAt: string | null;
+    ownerName: string;
+  }>;
+  recentSalesActivities?: Array<{
+    id: string;
+    subject: string;
+    typeLabel: string;
+    accountName: string;
+    ownerName: string;
+    occurredAt: string;
+    outcome: string | null;
+  }>;
+  pendingSalesTasks?: Array<{
+    id: string;
+    title: string;
+    status: string;
+    source: string;
+    dueAt: string;
+    accountName: string;
+    assigneeName: string;
+  }>;
+  service?: {
+    assignedComplaints: number;
+    openComplaints: number;
+    resolvedComplaints: number;
+    overdueComplaints: number;
+    responseAttainment: number | null;
+    resolutionAttainment: number | null;
+    responseBreaches: number;
+    resolutionBreaches: number;
+    averageResponseHours: string | null;
+    averageResolutionHours: string | null;
+    assignedTasksOpen: number;
+    assignedTasksOverdue: number;
+    pendingServiceFollowUps: number;
+    serviceActivities: number;
+    deltas?: { assignedComplaints: number | null; resolvedComplaints: number | null };
+    complaintsByStatus: Array<{ status: string; count: number }>;
+    complaintsByPriority: Array<{ priority: string; count: number }>;
+    executives: ServiceExecutiveRow[];
+    recentComplaints: Array<{
+      id: string;
+      complaintNo: string;
+      subject: string;
+      accountName: string;
+      status: string;
+      priority: string;
+      assigneeName: string;
+      createdAt: string;
+      resolvedAt: string | null;
+    }>;
+    recentServiceTasks: Array<{
+      id: string;
+      title: string;
+      status: string;
+      dueAt: string;
+      accountName: string;
+      assigneeName: string;
+      complaintNo: string | null;
+    }>;
+    recentServiceActivities: Array<{
+      id: string;
+      subject: string;
+      typeLabel: string;
+      accountName: string;
+      actorName: string;
+      occurredAt: string;
+      complaintNo: string | null;
+    }>;
+  } | null;
 };
 
 type SortKey = 'rank' | 'name' | 'wonValue' | 'conversionRate' | 'openPipelineValue' | 'activities' | 'overdueFollowUps' | 'performanceScore' | 'contributionShare';
@@ -418,6 +524,8 @@ function ComparePanel({
 
 export function TeamPerformance() {
   const [preset, setPreset] = useState<string>('this_month');
+  const [salesExecutiveId, setSalesExecutiveId] = useState('');
+  const [serviceExecutiveId, setServiceExecutiveId] = useState('');
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'executives' | 'attention'>('executives');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -425,14 +533,41 @@ export function TeamPerformance() {
   const [sortKey, setSortKey] = useState<SortKey>('performanceScore');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
 
-  const endpoint = `/dashboard/team-performance?preset=${encodeURIComponent(preset)}`;
+  const execOptions = useExecutiveOptions();
+  const endpoint = useMemo(() => {
+    const params = new URLSearchParams({ preset });
+    if (salesExecutiveId) params.set('salesExecutiveId', salesExecutiveId);
+    if (serviceExecutiveId) params.set('serviceExecutiveId', serviceExecutiveId);
+    return `/dashboard/team-performance?${params.toString()}`;
+  }, [preset, salesExecutiveId, serviceExecutiveId]);
   const { data, loading, error, reload } = useFetch<TeamPerformanceData>(endpoint);
   const currency = data?.currencyCode ?? null;
+  const salesExecList = data?.filters?.salesExecutives ?? execOptions.directory.salesExecutives;
+  const serviceExecList = data?.filters?.serviceExecutives ?? execOptions.directory.serviceExecutives;
+  const canFilterSales = data?.filters?.canFilterSales ?? execOptions.directory.canFilterSales;
+  const canFilterService = data?.filters?.canFilterService ?? execOptions.directory.canFilterService;
+  const selectedSalesExec = salesExecList.find((item) => item.id === salesExecutiveId) ?? null;
+  const selectedServiceExec = serviceExecList.find((item) => item.id === serviceExecutiveId) ?? null;
+  const hasActiveExecutiveFilter = Boolean(salesExecutiveId || serviceExecutiveId || query.trim());
+
+  const resetExecutiveFilters = () => {
+    setSalesExecutiveId('');
+    setServiceExecutiveId('');
+    setQuery('');
+    setSelectedId(null);
+    setCompareIds([]);
+  };
+
+  const refreshAll = () => {
+    execOptions.reload();
+    reload();
+  };
 
   const executives = useMemo(() => {
     const rows = data?.executives ?? [];
     const needle = query.trim().toLowerCase();
     const filtered = rows.filter((row) => {
+      if (salesExecutiveId) return row.userId === salesExecutiveId;
       if (roleFilter === 'executives' && row.primaryRole !== 'SALES_EXECUTIVE') return false;
       if (roleFilter === 'attention' && !row.attention) return false;
       if (!needle) return true;
@@ -447,7 +582,7 @@ export function TeamPerformance() {
       const rightNum = right == null ? -1 : Number(right);
       return (leftNum - rightNum) * direction;
     });
-  }, [data?.executives, query, roleFilter, sortDir, sortKey]);
+  }, [data?.executives, query, roleFilter, salesExecutiveId, sortDir, sortKey]);
 
   const selected = useMemo(() => {
     const list = data?.executives ?? [];
@@ -526,11 +661,11 @@ export function TeamPerformance() {
     <div className="tp">
       <div className="crm-head rh-head">
         <div>
-          <h1>Sales executive performance</h1>
-          <p>Rank, compare, and coach your sales executives on wins, pipeline health, conversion, field activity, and follow-up discipline.</p>
+          <h1>Executive performance</h1>
+          <p>Compare and review sales and service executive performance across wins, pipeline health, conversion, SLA compliance, and follow-up discipline.</p>
         </div>
         <div className="rh-head-actions">
-          <button className="btn btn-outline" type="button" onClick={reload}><RefreshCw size={16} /> Refresh</button>
+          <button className="btn btn-outline" type="button" onClick={refreshAll} disabled={loading}><RefreshCw size={16} /> Refresh</button>
           <Link className="btn btn-outline" to="/dashboard/reports?tab=analysis">Open analytics</Link>
         </div>
       </div>
@@ -542,6 +677,46 @@ export function TeamPerformance() {
           </button>
         ))}
       </div>
+
+      <section className="crm-card exec-filter-card" aria-label="Executive filters">
+        <div className="exec-filter-grid">
+          <ExecutiveSelect
+            kind="sales"
+            value={salesExecutiveId}
+            executives={salesExecList}
+            status={execOptions.status}
+            canFilter={canFilterSales}
+            onChange={(id) => {
+              setSalesExecutiveId(id);
+              setSelectedId(id || null);
+            }}
+          />
+          <ExecutiveSelect
+            kind="service"
+            value={serviceExecutiveId}
+            executives={serviceExecList}
+            status={execOptions.status}
+            canFilter={canFilterService}
+            onChange={(id) => setServiceExecutiveId(id)}
+          />
+          <div className="exec-filter-actions">
+            {hasActiveExecutiveFilter ? (
+              <button type="button" className="btn btn-outline btn-sm" onClick={resetExecutiveFilters}>
+                <RotateCcw size={14} /> Reset Filters
+              </button>
+            ) : null}
+            {loading && data ? <span className="exec-refreshing" role="status">Refreshing…</span> : null}
+          </div>
+        </div>
+        <div className="exec-active-bar">
+          <span>Active view:</span>
+          <span className="exec-chip">Sales: {selectedSalesExec ? selectedSalesExec.name : 'All Sales Executives'}</span>
+          <span className="exec-chip">Service: {selectedServiceExec ? selectedServiceExec.name : 'All Service Executives'}</span>
+          {data.salesTarget && !data.salesTarget.configured ? (
+            <span className="muted">Sales targets: Not configured in masters</span>
+          ) : null}
+        </div>
+      </section>
 
       <div className="bi-meta">
         <span>Period <strong>{data.range.from}</strong> → <strong>{data.range.to}</strong></span>
@@ -908,6 +1083,196 @@ export function TeamPerformance() {
             </button>
           </div>
         </section>
+      ) : null}
+
+      <div className="tp-split">
+        <section className="crm-card bi-viz">
+          <div className="bi-card-head">
+            <h3><Target size={16} /> Opportunity details</h3>
+            <span className="bi-badge">{data.recentOpportunities?.length ?? 0} shown</span>
+          </div>
+          {!data.recentOpportunities || data.recentOpportunities.length === 0 ? (
+            <p className="empty">No matching opportunities for the selected sales executive and period.</p>
+          ) : (
+            <ul className="tp-detail-list">
+              {data.recentOpportunities.map((opp) => (
+                <li key={opp.id}>
+                  <span>
+                    <strong><Link to={`/dashboard/opportunities/${opp.id}`}>{opp.opportunityNo} · {opp.title}</Link></strong>
+                    <em>{opp.accountName} · {opp.stageLabel} ({opp.status}) · {opp.ownerName}</em>
+                  </span>
+                  <strong>{formatMoney(currency, opp.expectedValue)}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="crm-card bi-viz">
+          <div className="bi-card-head">
+            <h3><Activity size={16} /> Sales activities & pending tasks</h3>
+            <span className="bi-badge">{(data.recentSalesActivities?.length ?? 0) + (data.pendingSalesTasks?.length ?? 0)} items</span>
+          </div>
+          {(!data.recentSalesActivities?.length && !data.pendingSalesTasks?.length) ? (
+            <p className="empty">No matching sales activities or pending tasks.</p>
+          ) : (
+            <ul className="tp-detail-list">
+              {(data.pendingSalesTasks ?? []).slice(0, 4).map((task) => (
+                <li key={`t-${task.id}`}>
+                  <span>
+                    <strong><Link to={`/dashboard/tasks/${task.id}`}>{task.title}</Link></strong>
+                    <em>Task ({task.status}) · {task.accountName} · {task.assigneeName}</em>
+                  </span>
+                  <em>Due {new Date(task.dueAt).toLocaleDateString('en-IN')}</em>
+                </li>
+              ))}
+              {(data.recentSalesActivities ?? []).slice(0, 4).map((act) => (
+                <li key={`a-${act.id}`}>
+                  <span>
+                    <strong>{act.subject}</strong>
+                    <em>{act.typeLabel} · {act.accountName} · {act.ownerName}</em>
+                  </span>
+                  <em>{new Date(act.occurredAt).toLocaleDateString('en-IN')}</em>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {data.service ? (
+        <>
+          <div className="tp-section-head">
+            <h2><Wrench size={18} /> Service Executive Performance</h2>
+            <span className="exec-chip">
+              {selectedServiceExec ? selectedServiceExec.name : 'All Service Executives'}
+            </span>
+          </div>
+
+          <div className="crm-grid g4 tp-kpis">
+            <article className="crm-card bi-kpi bi-kpi-info">
+              <div className="bi-kpi-top"><span className="bi-kpi-icon"><ClipboardList size={16} /></span><span className="lbl">Assigned complaints</span></div>
+              <span className="val">{data.service.assignedComplaints}</span>
+              <span className="bi-trend">{data.service.openComplaints} open · {data.service.resolvedComplaints} resolved</span>
+              <DeltaBadge value={data.service.deltas?.assignedComplaints} />
+            </article>
+            <article className={`crm-card bi-kpi ${data.service.overdueComplaints > 0 ? 'bi-kpi-bad' : 'bi-kpi-ok'}`}>
+              <div className="bi-kpi-top"><span className="bi-kpi-icon"><ShieldAlert size={16} /></span><span className="lbl">Overdue complaints</span></div>
+              <span className="val">{data.service.overdueComplaints}</span>
+              <span className="bi-trend">{data.service.resolutionBreaches} resolution breaches · {data.service.responseBreaches} response breaches</span>
+            </article>
+            <article className="crm-card bi-kpi bi-kpi-ok">
+              <div className="bi-kpi-top"><span className="bi-kpi-icon"><Clock3 size={16} /></span><span className="lbl">Response & resolution time</span></div>
+              <span className="val">{data.service.averageResolutionHours ? `${data.service.averageResolutionHours}h` : '—'}</span>
+              <span className="bi-trend">
+                Avg response {data.service.averageResponseHours ? `${data.service.averageResponseHours}h` : '—'} · SLA {data.service.resolutionAttainment != null ? `${data.service.resolutionAttainment}%` : '—'}
+              </span>
+            </article>
+            <article className={`crm-card bi-kpi ${data.service.assignedTasksOverdue > 0 ? 'bi-kpi-warn' : 'bi-kpi-ok'}`}>
+              <div className="bi-kpi-top"><span className="bi-kpi-icon"><CheckCircle2 size={16} /></span><span className="lbl">Service tasks & activities</span></div>
+              <span className="val">{data.service.assignedTasksOpen}</span>
+              <span className="bi-trend">{data.service.pendingServiceFollowUps} pending follow-ups · {data.service.serviceActivities} activities</span>
+            </article>
+          </div>
+
+          <section className="crm-card tp-table-card">
+            <div className="bi-card-head">
+              <h3>Service executive SLA & workload</h3>
+              <span className="bi-badge">{data.service.executives.length} in scope</span>
+            </div>
+            {data.service.executives.length === 0 ? (
+              <p className="empty">No service executive records match the current filter.</p>
+            ) : (
+              <div className="tbl-wrap">
+                <table className="tp-table">
+                  <thead>
+                    <tr>
+                      <th>Service executive</th>
+                      <th>Assigned</th>
+                      <th>Open</th>
+                      <th>Resolved</th>
+                      <th>Overdue</th>
+                      <th>Response SLA</th>
+                      <th>Avg response</th>
+                      <th>Resolution SLA</th>
+                      <th>Avg resolution</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.service.executives.map((row) => (
+                      <tr key={row.userId}>
+                        <td><strong>{row.name}</strong></td>
+                        <td>{row.assigned}</td>
+                        <td>{row.open}</td>
+                        <td>{row.resolved}</td>
+                        <td>{row.overdue > 0 ? <span className="tp-chip warn">{row.overdue}</span> : <span className="tp-chip ok">0</span>}</td>
+                        <td>{row.responseAttainment == null ? '—' : `${row.responseAttainment}%`}</td>
+                        <td>{row.averageResponseHours == null ? '—' : `${row.averageResponseHours}h`}</td>
+                        <td>{row.resolutionAttainment == null ? '—' : `${row.resolutionAttainment}%`}</td>
+                        <td>{row.averageResolutionHours == null ? '—' : `${row.averageResolutionHours}h`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <div className="tp-split">
+            <section className="crm-card bi-viz">
+              <div className="bi-card-head">
+                <h3>Assigned complaints</h3>
+                <Link className="crm-more" to="/dashboard/complaints">View all</Link>
+              </div>
+              {data.service.recentComplaints.length === 0 ? (
+                <p className="empty">No complaints match the selected service executive and period.</p>
+              ) : (
+                <ul className="tp-detail-list">
+                  {data.service.recentComplaints.map((item) => (
+                    <li key={item.id}>
+                      <span>
+                        <strong><Link to={`/dashboard/complaints/${item.id}`}>{item.complaintNo} · {item.subject}</Link></strong>
+                        <em>{item.accountName} · {item.priority} · {item.assigneeName}</em>
+                      </span>
+                      <span className="exec-chip">{item.status.replaceAll('_', ' ')}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="crm-card bi-viz">
+              <div className="bi-card-head">
+                <h3>Service tasks & activity history</h3>
+                <span className="bi-badge">{data.service.recentServiceTasks.length + data.service.recentServiceActivities.length} items</span>
+              </div>
+              {data.service.recentServiceTasks.length === 0 && data.service.recentServiceActivities.length === 0 ? (
+                <p className="empty">No assigned service tasks or service activities for this filter.</p>
+              ) : (
+                <ul className="tp-detail-list">
+                  {data.service.recentServiceTasks.slice(0, 4).map((task) => (
+                    <li key={`st-${task.id}`}>
+                      <span>
+                        <strong><Link to={`/dashboard/tasks/${task.id}`}>{task.title}</Link></strong>
+                        <em>Service task ({task.status}){task.complaintNo ? ` · ${task.complaintNo}` : ''} · {task.assigneeName}</em>
+                      </span>
+                      <em>Due {new Date(task.dueAt).toLocaleDateString('en-IN')}</em>
+                    </li>
+                  ))}
+                  {data.service.recentServiceActivities.slice(0, 4).map((act) => (
+                    <li key={`sa-${act.id}`}>
+                      <span>
+                        <strong>{act.subject}</strong>
+                        <em>{act.typeLabel}{act.complaintNo ? ` · ${act.complaintNo}` : ''} · {act.actorName}</em>
+                      </span>
+                      <em>{new Date(act.occurredAt).toLocaleDateString('en-IN')}</em>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        </>
       ) : null}
     </div>
   );

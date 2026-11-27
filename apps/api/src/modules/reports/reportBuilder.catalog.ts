@@ -297,7 +297,9 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
       { id: 'priority', label: 'Priority', type: 'text' },
       { id: 'assigneeName', label: 'Assignee', type: 'text' },
       { id: 'createdAt', label: 'Created', type: 'datetime' },
-      { id: 'resolvedAt', label: 'Resolved', type: 'datetime' }
+      { id: 'resolvedAt', label: 'Resolved', type: 'datetime' },
+      { id: 'responseHours', label: 'Response time (hrs)', type: 'number', aggregations: ['avg', 'min', 'max'] },
+      { id: 'resolutionHours', label: 'Resolution time (hrs)', type: 'number', aggregations: ['avg', 'min', 'max'] }
     ],
     defaultColumns: ['complaintNo', 'subject', 'accountName', 'status', 'priority', 'assigneeName', 'createdAt'],
     filters: [

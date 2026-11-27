@@ -3,6 +3,7 @@ import { PermissionScope } from '../../constants/access';
 import { AppError } from '../../utils/appError';
 import { PermissionGrant, bestScope } from '../access/accessControl';
 import { scopeClause } from '../accounts/accounts.repository';
+import { resolveExecutiveAccess } from '../dashboard/executives';
 import { REPORT_TEMPLATES, getTemplate, catalogForPermissions, type ReportTemplate } from './reportBuilder.catalog';
 
 type Actor = { id: string; teamId: string | null };
@@ -13,6 +14,8 @@ export type BuilderFilters = {
   status?: string | null;
   accountId?: string | null;
   ownerId?: string | null;
+  salesExecutiveId?: string | null;
+  serviceExecutiveId?: string | null;
   text?: string | null;
 };
 
@@ -130,15 +133,67 @@ type QueryParts = {
   countLabel?: string;
 };
 
-async function buildQuery(template: ReportTemplate, scope: PermissionScope, actor: Actor, input: RunInput, timezone: string, currencyCode: string | null): Promise<QueryParts> {
+type ValidatedExecutiveFilters = {
+  ownerId: string | null;
+  salesExecutiveId: string | null;
+  serviceExecutiveId: string | null;
+};
+
+async function validateExecutiveFilters(
+  templateId: string,
+  actor: Actor,
+  grants: PermissionGrant[],
+  filters: BuilderFilters
+): Promise<ValidatedExecutiveFilters> {
+  const isServiceTemplate = templateId === 'complaints';
+  const isSharedTemplate = templateId === 'tasks_followups' || templateId === 'visits_activities';
+
+  const ownerKind = isServiceTemplate ? 'service' : 'sales';
+  const [salesExecutiveId, serviceExecutiveId, ownerId] = await Promise.all([
+    resolveExecutiveAccess(actor, grants, 'sales', filters.salesExecutiveId ?? null),
+    resolveExecutiveAccess(actor, grants, 'service', filters.serviceExecutiveId ?? null),
+    resolveExecutiveAccess(
+      actor,
+      grants,
+      ownerKind,
+      filters.ownerId ?? null,
+      { requireMatchingRole: false }
+    )
+  ]);
+
+  // If a user with only OWN/ASSIGNED scope runs tasks_followups or visits_activities with legacy ownerId,
+  // resolveExecutiveAccess already restricted non-self IDs cleanly.
+  void isSharedTemplate;
+
+  return { ownerId, salesExecutiveId, serviceExecutiveId };
+}
+
+async function buildQuery(
+  template: ReportTemplate,
+  scope: PermissionScope,
+  actor: Actor,
+  input: RunInput,
+  timezone: string,
+  currencyCode: string | null,
+  execs: ValidatedExecutiveFilters
+): Promise<QueryParts> {
   const filters = input.filters ?? {};
   const from = cleanDate(filters.from);
   const to = cleanDate(filters.to);
   const accountId = cleanId(filters.accountId, 'account');
-  const ownerId = cleanId(filters.ownerId, 'owner');
+  const { ownerId, salesExecutiveId, serviceExecutiveId } = execs;
+  const salesFilterIds = [salesExecutiveId, ownerId].filter((value): value is string => Boolean(value));
+  const serviceFilterIds = [serviceExecutiveId, ownerId].filter((value): value is string => Boolean(value));
   const status = filters.status?.trim() || null;
   const text = filters.text?.trim().slice(0, 100) || null;
   const groupBy = input.groupBy?.trim() || null;
+
+  const pushSalesOwner = (where: string[], params: unknown[], column: string) => {
+    for (const id of new Set(salesFilterIds)) {
+      params.push(id);
+      where.push(`${column} = $${params.length}`);
+    }
+  };
 
   if (template.id === 'sales_booked') {
     const params: unknown[] = [];
@@ -152,7 +207,7 @@ async function buildQuery(template: ReportTemplate, scope: PermissionScope, acto
       where.push(`o.currency_code = $${params.length}`);
     }
     if (accountId) { params.push(accountId); where.push(`o.account_id = $${params.length}`); }
-    if (ownerId) { params.push(ownerId); where.push(`o.owner_user_id = $${params.length}`); }
+    pushSalesOwner(where, params, 'o.owner_user_id');
     if (groupBy === 'month') {
       return {
         select: `to_char((o.closed_at AT TIME ZONE '${timezone.replace(/'/g, '')}') , 'YYYY-MM') AS "month", COUNT(*)::int AS "records", COALESCE(SUM(o.expected_value), 0)::text AS "amount"`,
@@ -204,7 +259,7 @@ async function buildQuery(template: ReportTemplate, scope: PermissionScope, acto
       where.push(zoneWindow('o.closed_at', params, from, to, timezone));
     }
     if (accountId) { params.push(accountId); where.push(`o.account_id = $${params.length}`); }
-    if (ownerId) { params.push(ownerId); where.push(`o.owner_user_id = $${params.length}`); }
+    pushSalesOwner(where, params, 'o.owner_user_id');
     if (groupBy === 'stageLabel' || groupBy === 'status' || groupBy === 'ownerName' || groupBy === 'lossReason' || groupBy === 'month') {
       const expressions: Record<string, string> = {
         stageLabel: 's.label',
@@ -252,7 +307,7 @@ async function buildQuery(template: ReportTemplate, scope: PermissionScope, acto
     const where = [scopeClause(scope, actor, params, 'e'), dateOnlyWindow('e.received_date', params, from, to)];
     if (status) { params.push(status); where.push(`e.status = $${params.length}`); }
     if (accountId) { params.push(accountId); where.push(`e.account_id = $${params.length}`); }
-    if (ownerId) { params.push(ownerId); where.push(`e.owner_user_id = $${params.length}`); }
+    pushSalesOwner(where, params, 'e.owner_user_id');
     if (groupBy === 'status' || groupBy === 'source' || groupBy === 'ownerName' || groupBy === 'month') {
       const expressions: Record<string, string> = {
         status: 'e.status',
@@ -295,7 +350,7 @@ async function buildQuery(template: ReportTemplate, scope: PermissionScope, acto
     const where = [scopeClause(scope, actor, params, 'q'), dateOnlyWindow('q.quote_date', params, from, to)];
     if (status) { params.push(status); where.push(`q.status = $${params.length}`); }
     if (accountId) { params.push(accountId); where.push(`q.account_id = $${params.length}`); }
-    if (ownerId) { params.push(ownerId); where.push(`q.owner_user_id = $${params.length}`); }
+    pushSalesOwner(where, params, 'q.owner_user_id');
     if (groupBy === 'status' || groupBy === 'ownerName' || groupBy === 'month') {
       const expressions: Record<string, string> = {
         status: 'q.status',
@@ -335,6 +390,16 @@ async function buildQuery(template: ReportTemplate, scope: PermissionScope, acto
     const where = [scopeClause(scope, actor, params, 'k'), zoneWindow('k.due_at', params, from, to, timezone)];
     if (status) { params.push(status); where.push(`k.status = $${params.length}`); }
     if (ownerId) { params.push(ownerId); where.push(`k.assignee_user_id = $${params.length}`); }
+    if (salesExecutiveId && serviceExecutiveId) {
+      params.push(salesExecutiveId, serviceExecutiveId);
+      where.push(`((k.assignee_user_id = $${params.length - 1} AND k.complaint_id IS NULL) OR k.assignee_user_id = $${params.length})`);
+    } else if (salesExecutiveId) {
+      params.push(salesExecutiveId);
+      where.push(`k.assignee_user_id = $${params.length} AND k.complaint_id IS NULL`);
+    } else if (serviceExecutiveId) {
+      params.push(serviceExecutiveId);
+      where.push(`k.assignee_user_id = $${params.length}`);
+    }
     if (accountId) { params.push(accountId); where.push(`k.account_id = $${params.length}`); }
     if (groupBy === 'status' || groupBy === 'assigneeName' || groupBy === 'source') {
       const expressions: Record<string, string> = {
@@ -393,7 +458,10 @@ async function buildQuery(template: ReportTemplate, scope: PermissionScope, acto
     const where = [scopeClause(scope, actor, params, 'c'), zoneWindow('c.created_at', params, from, to, timezone)];
     if (status) { params.push(status); where.push(`c.status = $${params.length}`); }
     if (accountId) { params.push(accountId); where.push(`c.account_id = $${params.length}`); }
-    if (ownerId) { params.push(ownerId); where.push(`c.assignee_user_id = $${params.length}`); }
+    for (const id of new Set(serviceFilterIds)) {
+      params.push(id);
+      where.push(`c.assignee_user_id = $${params.length}`);
+    }
     if (groupBy === 'status' || groupBy === 'priority' || groupBy === 'assigneeName') {
       const expressions: Record<string, string> = {
         status: 'c.status',
@@ -411,7 +479,9 @@ async function buildQuery(template: ReportTemplate, scope: PermissionScope, acto
     }
     return {
       select: `c.id AS "id", c.complaint_no AS "complaintNo", c.subject AS "subject", a.display_name AS "accountName", c.status AS "status",
-               p.label AS "priority", COALESCE(u.full_name, 'Unassigned') AS "assigneeName", c.created_at AS "createdAt", c.first_resolved_at AS "resolvedAt"`,
+               p.label AS "priority", COALESCE(u.full_name, 'Unassigned') AS "assigneeName", c.created_at AS "createdAt", c.first_resolved_at AS "resolvedAt",
+               CASE WHEN c.first_response_at IS NOT NULL THEN ROUND((EXTRACT(EPOCH FROM (c.first_response_at - c.created_at)) / 3600.0)::numeric, 2)::text ELSE NULL END AS "responseHours",
+               CASE WHEN c.first_resolved_at IS NOT NULL THEN ROUND(((EXTRACT(EPOCH FROM (c.first_resolved_at - c.created_at)) - COALESCE(c.pause_seconds_at_resolution, 0)) / 3600.0)::numeric, 2)::text ELSE NULL END AS "resolutionHours"`,
       from: `complaints c
              JOIN accounts a ON a.id = c.account_id
              JOIN complaint_priorities p ON p.id = c.priority_id
@@ -420,7 +490,9 @@ async function buildQuery(template: ReportTemplate, scope: PermissionScope, acto
       params,
       sortMap: {
         complaintNo: 'c.complaint_no', subject: 'c.subject', accountName: 'a.display_name', status: 'c.status',
-        priority: 'p.label', assigneeName: 'u.full_name', createdAt: 'c.created_at', resolvedAt: 'c.first_resolved_at'
+        priority: 'p.label', assigneeName: 'u.full_name', createdAt: 'c.created_at', resolvedAt: 'c.first_resolved_at',
+        responseHours: 'EXTRACT(EPOCH FROM (c.first_response_at - c.created_at))',
+        resolutionHours: '(EXTRACT(EPOCH FROM (c.first_resolved_at - c.created_at)) - COALESCE(c.pause_seconds_at_resolution, 0))'
       }
     };
   }
@@ -428,7 +500,8 @@ async function buildQuery(template: ReportTemplate, scope: PermissionScope, acto
   if (template.id === 'accounts') {
     const params: unknown[] = [];
     const where = [scopeClause(scope, actor, params, 'a'), zoneWindow('a.created_at', params, from, to, timezone)];
-    if (ownerId) { params.push(ownerId); where.push(`a.owner_user_id = $${params.length}`); }
+    if (accountId) { params.push(accountId); where.push(`a.id = $${params.length}`); }
+    pushSalesOwner(where, params, 'a.owner_user_id');
     if (text) {
       params.push(`%${text}%`);
       where.push(`(a.city ILIKE $${params.length} OR a.state ILIKE $${params.length})`);
@@ -472,6 +545,7 @@ export async function runReport(actor: Actor, grants: PermissionGrant[], input: 
   const template = getTemplate(input.templateId);
   if (!template) throw new AppError('Unknown report template', 404);
   const scope = assertTemplateAccess(template, grants);
+  const execs = await validateExecutiveFilters(template.id, actor, grants, input.filters ?? {});
   const { timezone, currencyCode } = await orgClock();
   const columns = pickColumns(template, input.columns);
   const page = Math.max(1, Number(input.page) || 1);
@@ -479,15 +553,15 @@ export async function runReport(actor: Actor, grants: PermissionGrant[], input: 
 
   // Employee performance needs a dedicated safer query
   if (template.id === 'employee_performance') {
-    return runEmployeePerformance(actor, scope, grants, input, timezone, currencyCode, columns, page, pageSize, template);
+    return runEmployeePerformance(actor, scope, grants, input, timezone, currencyCode, columns, page, pageSize, template, execs);
   }
 
   // Visits + activities union
   if (template.id === 'visits_activities') {
-    return runVisitsActivities(actor, scope, grants, input, timezone, columns, page, pageSize, template);
+    return runVisitsActivities(actor, scope, grants, input, timezone, columns, page, pageSize, template, execs);
   }
 
-  const parts = await buildQuery(template, scope, actor, input, timezone, currencyCode);
+  const parts = await buildQuery(template, scope, actor, input, timezone, currencyCode, execs);
   const order = sortSql(template, input.sortField, input.sortDirection, parts.sortMap);
   const grouped = Boolean(parts.groupBySql);
   const countSql = grouped
@@ -531,11 +605,13 @@ export async function runReport(actor: Actor, grants: PermissionGrant[], input: 
 
 async function summarize(template: ReportTemplate, parts: QueryParts, currencyCode: string | null) {
   const moneyExpr =
-    template.id === 'sales_booked' || template.id === 'opportunity_pipeline' || template.id === 'won_lost' || template.id === 'enquiries'
+    template.id === 'sales_booked' || template.id === 'opportunity_pipeline' || template.id === 'won_lost'
       ? 'o.expected_value'
-      : template.id === 'quotations'
-        ? 'q.grand_total'
-        : null;
+      : template.id === 'enquiries'
+        ? 'e.expected_value'
+        : template.id === 'quotations'
+          ? 'q.grand_total'
+          : null;
   if (!moneyExpr || !parts.moneyField) {
     const countSql = parts.groupBySql
       ? `SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM ${parts.from} WHERE ${parts.where} GROUP BY ${parts.groupBySql}) x`
@@ -566,18 +642,21 @@ async function runEmployeePerformance(
   columns: string[],
   page: number,
   pageSize: number,
-  template: ReportTemplate
+  template: ReportTemplate,
+  execs: ValidatedExecutiveFilters
 ) {
   const from = cleanDate(input.filters?.from);
   const to = cleanDate(input.filters?.to);
-  const ownerId = cleanId(input.filters?.ownerId, 'owner');
+  const filterIds = [...new Set([execs.salesExecutiveId, execs.ownerId].filter((value): value is string => Boolean(value)))];
   const enquiryScope = bestScope(grants, 'enquiries.read');
   const simpleParams: unknown[] = [];
   const simpleScope = scopeClause(scope, actor, simpleParams, 'o');
   const simpleClosed = zoneWindow('o.closed_at', simpleParams, from, to, timezone);
   const simpleCreated = zoneWindow('o.created_at', simpleParams, from, to, timezone);
-  if (ownerId) simpleParams.push(ownerId);
-  const simpleOwner = ownerId ? `AND u.id = $${simpleParams.length}` : '';
+  const simpleOwners = filterIds.map((id) => {
+    simpleParams.push(id);
+    return `AND u.id = $${simpleParams.length}`;
+  }).join(' ');
   let currencySql = '';
   if (currencyCode) {
     simpleParams.push(currencyCode);
@@ -596,7 +675,7 @@ async function runEmployeePerformance(
             COALESCE(SUM(o.expected_value) FILTER (WHERE o.status = 'OPEN' ${currencySql}), 0)::text AS "openPipeline"
      FROM users u
      JOIN opportunities o ON o.owner_user_id = u.id
-     WHERE u.is_active = TRUE AND ${simpleScope} ${simpleOwner}
+     WHERE u.is_active = TRUE AND ${simpleScope} ${simpleOwners}
      GROUP BY u.id, u.full_name
      HAVING COUNT(*) > 0
      ORDER BY COALESCE(SUM(o.expected_value) FILTER (WHERE o.status = 'WON' AND ${simpleClosed} ${currencySql}), 0) DESC
@@ -609,8 +688,10 @@ async function runEmployeePerformance(
     const eParams: unknown[] = [];
     const eScope = scopeClause(enquiryScope, actor, eParams, 'e');
     const eWindow = dateOnlyWindow('e.received_date', eParams, from, to);
-    if (ownerId) eParams.push(ownerId);
-    const ownerFilter = ownerId ? `AND u.id = $${eParams.length}` : '';
+    const ownerFilter = filterIds.map((id) => {
+      eParams.push(id);
+      return `AND u.id = $${eParams.length}`;
+    }).join(' ');
     const enquiries = await query<{ name: string; n: number }>(
       `SELECT u.full_name AS name, COUNT(*)::int AS n
        FROM enquiries e JOIN users u ON u.id = e.owner_user_id
@@ -667,18 +748,29 @@ async function runVisitsActivities(
   columns: string[],
   page: number,
   pageSize: number,
-  template: ReportTemplate
+  template: ReportTemplate,
+  execs: ValidatedExecutiveFilters
 ) {
   const from = cleanDate(input.filters?.from);
   const to = cleanDate(input.filters?.to);
   const accountId = cleanId(input.filters?.accountId, 'account');
-  const ownerId = cleanId(input.filters?.ownerId, 'owner');
+  const { ownerId, salesExecutiveId, serviceExecutiveId } = execs;
   const activityScope = bestScope(grants, 'activities.read');
 
   const visitParams: unknown[] = [];
   const visitWhere = [`s.status = 'COMPLETED'`, scopeClause(visitScope, actor, visitParams, 's'), zoneWindow('COALESCE(s.checked_out_at, s.updated_at)', visitParams, from, to, timezone)];
   if (accountId) { visitParams.push(accountId); visitWhere.push(`s.account_id = $${visitParams.length}`); }
   if (ownerId) { visitParams.push(ownerId); visitWhere.push(`s.assignee_user_id = $${visitParams.length}`); }
+  if (salesExecutiveId && serviceExecutiveId) {
+    visitParams.push(salesExecutiveId, serviceExecutiveId);
+    visitWhere.push(`s.assignee_user_id IN ($${visitParams.length - 1}, $${visitParams.length})`);
+  } else if (salesExecutiveId) {
+    visitParams.push(salesExecutiveId);
+    visitWhere.push(`s.assignee_user_id = $${visitParams.length}`);
+  } else if (serviceExecutiveId) {
+    visitParams.push(serviceExecutiveId);
+    visitWhere.push(`s.assignee_user_id = $${visitParams.length}`);
+  }
 
   const visits = await query(
     `SELECT s.id AS "id", 'Visit' AS "kind", COALESCE(s.outcome, s.notes, 'Completed visit') AS "subject",
@@ -699,6 +791,16 @@ async function runVisitsActivities(
     const activityWhere = [scopeClause(activityScope, actor, activityParams, 'v'), zoneWindow('v.occurred_at', activityParams, from, to, timezone)];
     if (accountId) { activityParams.push(accountId); activityWhere.push(`v.account_id = $${activityParams.length}`); }
     if (ownerId) { activityParams.push(ownerId); activityWhere.push(`v.owner_user_id = $${activityParams.length}`); }
+    if (salesExecutiveId && serviceExecutiveId) {
+      activityParams.push(salesExecutiveId, serviceExecutiveId);
+      activityWhere.push(`((v.owner_user_id = $${activityParams.length - 1} AND v.complaint_id IS NULL) OR (v.owner_user_id = $${activityParams.length} AND v.complaint_id IS NOT NULL))`);
+    } else if (salesExecutiveId) {
+      activityParams.push(salesExecutiveId);
+      activityWhere.push(`v.owner_user_id = $${activityParams.length} AND v.complaint_id IS NULL`);
+    } else if (serviceExecutiveId) {
+      activityParams.push(serviceExecutiveId);
+      activityWhere.push(`v.owner_user_id = $${activityParams.length} AND v.complaint_id IS NOT NULL`);
+    }
     const result = await query(
       `SELECT v.id AS "id", 'Activity' AS "kind", COALESCE(v.subject, t.label, 'Activity') AS "subject",
               a.display_name AS "accountName", u.full_name AS "ownerName", v.occurred_at AS "occurredAt", NULL AS "outcome"

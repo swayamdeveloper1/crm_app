@@ -2,11 +2,12 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle, BadgeDollarSign, CheckCircle2, ClipboardCheck, Download, Hourglass,
-  Inbox, Printer, RefreshCw, Target, TrendingUp
+  Inbox, Printer, RefreshCw, RotateCcw, Target, TrendingUp
 } from 'lucide-react';
 import { useFetch } from '../../hooks/useFetch';
 import { CURRENCY_CONFIG, formatMoney } from '../../lib/money';
-import { AccountSelect, OwnerSelect } from '../../components/forms/LinkedSelects';
+import { ExecutiveSelect, type ExecutiveOption, useExecutiveOptions } from '../../components/forms/ExecutiveSelect';
+import { AccountSelect } from '../../components/forms/LinkedSelects';
 import { apiRequest } from '../../services/api';
 
 type MonthSales = { period: string; value: string; deals: number; unpriced: number };
@@ -53,6 +54,12 @@ type Executive = {
   refreshedAt: string;
   currencyCode: string | null;
   range: { timezone: string; from?: string; to?: string };
+  filters?: {
+    canFilterSales: boolean;
+    canFilterService: boolean;
+    salesExecutives: ExecutiveOption[];
+    serviceExecutives: ExecutiveOption[];
+  };
   business: Business;
 };
 
@@ -63,14 +70,35 @@ type SummarySlice = {
     openByOwner?: Array<{ owner: string; count: number; value: string }>;
     performance?: { won: number; lost: number; wonExpectedValue: string; lostExpectedValue: string; conversionRate: number | null };
     tasks?: { open: number; overdue: number };
+    taskStatuses?: Array<{ status: string; count: number }>;
+    taskCompletionRate?: number | null;
+    followUps?: { upcoming: number; overdue: number; completed: number; completionRate: number | null };
     enquiryOwners?: Array<{ owner: string; owned: number; assigned: number; qualified: number }>;
     activityOwners?: Array<{ owner: string; count: number }>;
+    activityTypes?: Array<{ label: string; count: number }>;
     visitsCompleted?: Array<{ assignee: string; count: number }>;
     overdueFollowUps?: Array<{ assignee: string; count: number }>;
     lostOwners?: Array<{ owner: string; count: number; value: string }>;
     forecast?: { owners?: Array<{ owner: string; count: number; expected_value: string; weighted_value: string }> };
   };
-  service: null | { open?: number; overdue?: number; resolved?: number; resolutionAttainment?: number | null };
+  service: null | {
+    open?: number;
+    overdue?: number;
+    resolved?: number;
+    responseAttainment?: number | null;
+    resolutionAttainment?: number | null;
+    averageResponseHours?: string;
+    averageResolutionHours?: string;
+    complaints?: Array<{ status: string; count: number }>;
+    priorities?: Array<{ priority: string; count: number }>;
+    assignees?: Array<{ assignee: string; count: number }>;
+  };
+  work?: null | {
+    taskStatuses?: Array<{ status: string; count: number }>;
+    taskCompletionRate?: number | null;
+    followUps?: { upcoming: number; overdue: number; completed: number; completionRate: number | null };
+    activityTypes?: Array<{ label: string; count: number }>;
+  };
 };
 
 type ViewTab = 'executive' | 'pipeline' | 'quotations' | 'team' | 'ops';
@@ -347,32 +375,66 @@ function Kpi({
 
 export function AnalysisDashboard() {
   const [year, setYear] = useState<number | null>(null);
-  const [ownerId, setOwnerId] = useState('');
+  const [salesExecutiveId, setSalesExecutiveId] = useState('');
+  const [serviceExecutiveId, setServiceExecutiveId] = useState('');
   const [accountId, setAccountId] = useState('');
-  const [owners, setOwners] = useState<Array<{ id: string; name: string }>>([]);
   const [view, setView] = useState<ViewTab>('executive');
   const [showSlicers, setShowSlicers] = useState(true);
+  const execOptions = useExecutiveOptions();
+
   const endpoint = useMemo(() => {
     const params = new URLSearchParams({ preset: 'financial_year' });
     if (year != null) params.set('year', String(year));
+    if (salesExecutiveId) params.set('salesExecutiveId', salesExecutiveId);
+    if (serviceExecutiveId) params.set('serviceExecutiveId', serviceExecutiveId);
+    if (accountId) params.set('accountId', accountId);
     return `/dashboard/executive?${params.toString()}`;
-  }, [year]);
+  }, [year, salesExecutiveId, serviceExecutiveId, accountId]);
   const { data, loading, error, reload } = useFetch<Executive>(endpoint);
   const [summary, setSummary] = useState<SummarySlice | null>(null);
-
-  useEffect(() => {
-    apiRequest('/enquiries/owners').then((res) => setOwners(res.data as Array<{ id: string; name: string }>)).catch(() => setOwners([]));
-  }, []);
+  const [summaryLoading, setSummaryLoading] = useState(false);
 
   useEffect(() => {
     const business = data?.business;
     if (!business) return;
+    let cancelled = false;
+    setSummaryLoading(true);
     const params = new URLSearchParams({ from: business.financialYear.from, to: business.financialYear.to });
-    if (ownerId) params.set('ownerId', ownerId);
+    if (salesExecutiveId) params.set('salesExecutiveId', salesExecutiveId);
+    if (serviceExecutiveId) params.set('serviceExecutiveId', serviceExecutiveId);
+    if (accountId) params.set('accountId', accountId);
     apiRequest(`/reports/summary?${params.toString()}`)
-      .then((res) => setSummary(res.data as SummarySlice))
-      .catch(() => setSummary(null));
-  }, [data?.business?.financialYear.from, data?.business?.financialYear.to, ownerId]);
+      .then((res) => {
+        if (!cancelled) setSummary(res.data as SummarySlice);
+      })
+      .catch(() => {
+        if (!cancelled) setSummary(null);
+      })
+      .finally(() => {
+        if (!cancelled) setSummaryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data?.business?.financialYear.from, data?.business?.financialYear.to, salesExecutiveId, serviceExecutiveId, accountId]);
+
+  const salesExecList = data?.filters?.salesExecutives ?? execOptions.directory.salesExecutives;
+  const serviceExecList = data?.filters?.serviceExecutives ?? execOptions.directory.serviceExecutives;
+  const canFilterSales = data?.filters?.canFilterSales ?? execOptions.directory.canFilterSales;
+  const canFilterService = data?.filters?.canFilterService ?? execOptions.directory.canFilterService;
+  const selectedSalesExec = salesExecList.find((item) => item.id === salesExecutiveId) ?? null;
+  const selectedServiceExec = serviceExecList.find((item) => item.id === serviceExecutiveId) ?? null;
+  const hasActiveFilters = Boolean(salesExecutiveId || serviceExecutiveId || accountId || year != null);
+  const resetFilters = () => {
+    setYear(null);
+    setSalesExecutiveId('');
+    setServiceExecutiveId('');
+    setAccountId('');
+  };
+  const refreshDashboard = () => {
+    execOptions.reload();
+    reload();
+  };
 
   const business = data?.business;
   const currency = business?.currencyCode ?? data?.currencyCode ?? null;
@@ -382,7 +444,19 @@ export function AnalysisDashboard() {
   const quoteValue = (status: string) => quotes.find((row) => row.status === status);
   const conversion = summary?.sales?.performance?.conversionRate;
   const openPipeline = business?.activeOpportunities;
-  const accountHint = accountId ? 'Account filter applies when you open the linked detail lists.' : null;
+  const activityTypeRows = (summary?.sales?.activityTypes ?? summary?.work?.activityTypes ?? []).map((row) => ({
+    label: row.label,
+    value: row.count,
+    display: row.count.toLocaleString('en-IN')
+  }));
+  const serviceAssigneeRows = (summary?.service?.assignees ?? []).map((row) => ({
+    label: row.assignee,
+    value: row.count,
+    display: row.count.toLocaleString('en-IN')
+  }));
+  const taskStatuses = summary?.sales?.taskStatuses ?? summary?.work?.taskStatuses ?? [];
+  const taskCompletionRate = summary?.sales?.taskCompletionRate ?? summary?.work?.taskCompletionRate ?? null;
+  const followUpStats = summary?.sales?.followUps ?? summary?.work?.followUps ?? null;
   const pendingQuotes = (quoteValue('SUBMITTED')?.count ?? business?.pendingApprovals ?? 0);
   const approvedQuotes = quoteValue('APPROVED')?.count ?? 0;
   const rejectedQuotes = quoteValue('REJECTED')?.count ?? 0;
@@ -429,7 +503,7 @@ export function AnalysisDashboard() {
     <div className="bp rh-analysis bi-dash">
       <div className="bi-dash-head">
         <div className="crm-row bi-dash-actions">
-          <button className="btn btn-outline btn-sm" type="button" onClick={reload}><RefreshCw size={14} /> Refresh</button>
+          <button className="btn btn-outline btn-sm" type="button" onClick={refreshDashboard} disabled={loading || summaryLoading}><RefreshCw size={14} /> Refresh</button>
           <button className="btn btn-outline btn-sm" type="button" onClick={exportCsvHint}><Download size={14} /> Export CSV</button>
           <button className="btn btn-outline btn-sm" type="button" onClick={printPage}><Printer size={14} /> Print</button>
           <Link className="btn btn-primary btn-sm rh-btn-dark" to="/dashboard/reports">Custom Report Builder</Link>
@@ -441,6 +515,7 @@ export function AnalysisDashboard() {
         <span>Data Source: <strong>Authoritative CRM Records</strong></span>
         <span>Rows Loaded: <strong>{rowCount.toLocaleString('en-IN')}</strong></span>
         {business ? <span>Period: <strong>{business.financialYear.label}</strong></span> : null}
+        {(loading || summaryLoading) && data ? <span className="exec-refreshing" role="status">Updating metrics…</span> : null}
       </div>
 
       <div className="bi-slicer-toggle-row">
@@ -451,7 +526,14 @@ export function AnalysisDashboard() {
 
       {showSlicers ? (
         <section className="crm-card bi-slicers">
-          <div className="bi-slicer-label">Global slicers</div>
+          <div className="bi-slicer-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <div className="bi-slicer-label" style={{ marginBottom: 0 }}>Global slicers</div>
+            {hasActiveFilters ? (
+              <button type="button" className="btn btn-outline btn-sm" onClick={resetFilters}>
+                <RotateCcw size={13} /> Reset Filters
+              </button>
+            ) : null}
+          </div>
           <div className="rh-filters bi-slicer-grid">
             {business && business.financialYear.years.length > 0 ? (
               <label className="crm-field">
@@ -462,11 +544,30 @@ export function AnalysisDashboard() {
               </label>
             ) : null}
             <AccountSelect label="Account" value={accountId} compact onChange={setAccountId} />
-            {owners.length > 1 ? (
-              <OwnerSelect label="Sales owner" value={ownerId} owners={owners} compact placeholder="All owners" onChange={setOwnerId} />
-            ) : null}
+            <ExecutiveSelect
+              kind="sales"
+              value={salesExecutiveId}
+              executives={salesExecList}
+              status={execOptions.status}
+              canFilter={canFilterSales}
+              onChange={setSalesExecutiveId}
+            />
+            <ExecutiveSelect
+              kind="service"
+              value={serviceExecutiveId}
+              executives={serviceExecList}
+              status={execOptions.status}
+              canFilter={canFilterService}
+              onChange={setServiceExecutiveId}
+            />
           </div>
-          {accountHint ? <p className="small muted">{accountHint}</p> : null}
+          <div className="exec-active-bar" style={{ marginTop: 10 }}>
+            <span>Active filters:</span>
+            {business ? <span className="exec-chip">{business.financialYear.label}</span> : null}
+            <span className="exec-chip">Sales: {selectedSalesExec ? selectedSalesExec.name : 'All Sales Executives'}</span>
+            <span className="exec-chip">Service: {selectedServiceExec ? selectedServiceExec.name : 'All Service Executives'}</span>
+            {accountId ? <span className="exec-chip">Account filtered</span> : null}
+          </div>
         </section>
       ) : null}
 
@@ -688,16 +789,41 @@ export function AnalysisDashboard() {
           ) : null}
 
           {view === 'ops' ? (
-            <section className="crm-card bi-viz">
-              <div className="bi-card-head"><h3>Operational insights</h3></div>
-              <div className="crm-grid g4">
-                <div className="rh-mini bi-kpi-warn"><span className="lbl"><Hourglass size={14} /> Overdue tasks</span><strong>{summary?.sales?.tasks?.overdue ?? business.overdueFollowUps ?? 0}</strong></div>
-                <div className="rh-mini bi-kpi-warn"><span className="lbl"><AlertTriangle size={14} /> Overdue follow-ups</span><strong>{business.overdueFollowUps ?? 0}</strong></div>
-                <div className="rh-mini bi-kpi-info"><span className="lbl"><ClipboardCheck size={14} /> Pending approvals</span><strong>{business.pendingApprovals ?? 0}</strong></div>
-                <div className="rh-mini"><span className="lbl"><Inbox size={14} /> Open complaints</span><strong>{summary?.service?.open ?? '—'}</strong></div>
-              </div>
-              {summary?.service?.resolutionAttainment != null ? <p className="small muted">Complaint resolution attainment {summary.service.resolutionAttainment}%.</p> : null}
-            </section>
+            <div className="bi-viz-grid">
+              <section className="crm-card bi-viz">
+                <div className="bi-card-head">
+                  <h3>Service & complaint analysis</h3>
+                  <span className="bi-badge">{selectedServiceExec ? selectedServiceExec.name : 'All service'}</span>
+                </div>
+                <div className="crm-grid g3" style={{ marginBottom: 14 }}>
+                  <div className="rh-mini"><span className="lbl"><Inbox size={14} /> Open complaints</span><strong>{summary?.service?.open ?? '—'}</strong></div>
+                  <div className="rh-mini bi-kpi-warn"><span className="lbl"><AlertTriangle size={14} /> Overdue</span><strong>{summary?.service?.overdue ?? '—'}</strong></div>
+                  <div className="rh-mini bi-kpi-ok"><span className="lbl"><CheckCircle2 size={14} /> Resolved</span><strong>{summary?.service?.resolved ?? '—'}</strong></div>
+                  <div className="rh-mini"><span className="lbl">Response SLA</span><strong>{summary?.service?.responseAttainment != null ? `${summary.service.responseAttainment}%` : '—'}</strong></div>
+                  <div className="rh-mini"><span className="lbl">Resolution SLA</span><strong>{summary?.service?.resolutionAttainment != null ? `${summary.service.resolutionAttainment}%` : '—'}</strong></div>
+                  <div className="rh-mini"><span className="lbl">Avg resolution</span><strong>{summary?.service?.averageResolutionHours && Number(summary.service.resolved ?? 0) > 0 ? `${summary.service.averageResolutionHours}h` : '—'}</strong></div>
+                </div>
+                <HBarChart rows={serviceAssigneeRows} valueLabel="Complaints by service executive" />
+              </section>
+
+              <section className="crm-card bi-viz">
+                <div className="bi-card-head">
+                  <h3>Activity & task performance</h3>
+                  <span className="bi-badge">{taskCompletionRate != null ? `${taskCompletionRate}% tasks done` : 'Tasks & activities'}</span>
+                </div>
+                <div className="crm-grid g3" style={{ marginBottom: 14 }}>
+                  <div className="rh-mini bi-kpi-warn"><span className="lbl"><Hourglass size={14} /> Overdue tasks</span><strong>{summary?.sales?.tasks?.overdue ?? business.overdueFollowUps ?? 0}</strong></div>
+                  <div className="rh-mini bi-kpi-info"><span className="lbl"><ClipboardCheck size={14} /> Pending approvals</span><strong>{business.pendingApprovals ?? 0}</strong></div>
+                  <div className="rh-mini"><span className="lbl">Follow-up rate</span><strong>{followUpStats?.completionRate != null ? `${followUpStats.completionRate}%` : '—'}</strong></div>
+                </div>
+                {taskStatuses.length > 0 ? (
+                  <p className="small muted" style={{ marginBottom: 10 }}>
+                    Tasks: {taskStatuses.map((s) => `${s.status.replaceAll('_', ' ')} (${s.count})`).join(' · ')}
+                  </p>
+                ) : null}
+                <HBarChart rows={activityTypeRows} valueLabel="Activities by type" />
+              </section>
+            </div>
           ) : null}
         </>
       ) : null}

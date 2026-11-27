@@ -24,6 +24,8 @@ function filtersFrom(body: Record<string, unknown> | undefined): BuilderFilters 
     status: typeof source.status === 'string' ? source.status : null,
     accountId: typeof source.accountId === 'string' ? source.accountId : null,
     ownerId: typeof source.ownerId === 'string' ? source.ownerId : null,
+    salesExecutiveId: typeof source.salesExecutiveId === 'string' ? source.salesExecutiveId : null,
+    serviceExecutiveId: typeof source.serviceExecutiveId === 'string' ? source.serviceExecutiveId : null,
     text: typeof source.text === 'string' ? source.text : null
   };
 }

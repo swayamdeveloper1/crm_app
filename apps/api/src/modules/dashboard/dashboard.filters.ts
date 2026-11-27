@@ -2,7 +2,8 @@ import { query } from '../../config/database';
 import { PermissionScope } from '../../constants/access';
 import { AppError } from '../../utils/appError';
 import { PermissionGrant, bestScope, scopeAtLeast } from '../access/accessControl';
-import { scopeClause } from '../accounts/accounts.repository';
+import { findAccount, scopeClause } from '../accounts/accounts.repository';
+import { ExecutiveOption, getExecutiveDirectory, resolveExecutiveAccess } from './executives';
 
 type Actor = { id: string; teamId: string | null };
 
@@ -11,6 +12,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 export type DashFilters = {
   teamId: string | null;
   employeeId: string | null;
+  salesExecutiveId?: string | null;
+  serviceExecutiveId?: string | null;
+  accountId?: string | null;
 };
 
 export type FilterOption = { id: string; name: string; teamId?: string | null; teamName?: string | null };
@@ -18,8 +22,12 @@ export type FilterOption = { id: string; name: string; teamId?: string | null; t
 export type DashFilterMeta = {
   canFilterTeam: boolean;
   canFilterEmployee: boolean;
+  canFilterSales: boolean;
+  canFilterService: boolean;
   teams: FilterOption[];
   employees: FilterOption[];
+  salesExecutives: ExecutiveOption[];
+  serviceExecutives: ExecutiveOption[];
   applied: DashFilters;
 };
 
@@ -39,7 +47,13 @@ function readScope(permissions: PermissionGrant[]): PermissionScope | null {
 export async function resolveDashFilters(
   actor: Actor,
   permissions: PermissionGrant[],
-  input: { teamId?: string | null; employeeId?: string | null }
+  input: {
+    teamId?: string | null;
+    employeeId?: string | null;
+    salesExecutiveId?: string | null;
+    serviceExecutiveId?: string | null;
+    accountId?: string | null;
+  }
 ): Promise<{ filters: DashFilters; meta: DashFilterMeta }> {
   const scope = readScope(permissions);
   const canFilterEmployee = Boolean(scope && scopeAtLeast(scope, 'TEAM'));
@@ -68,7 +82,22 @@ export async function resolveDashFilters(
     }
   }
 
-  const filters: DashFilters = { teamId, employeeId };
+  const [salesExecutiveId, serviceExecutiveId] = await Promise.all([
+    resolveExecutiveAccess(actor, permissions, 'sales', input.salesExecutiveId ?? null, { teamId }),
+    resolveExecutiveAccess(actor, permissions, 'service', input.serviceExecutiveId ?? null, { teamId })
+  ]);
+
+  let accountId: string | null = null;
+  if (input.accountId) {
+    if (!UUID_RE.test(input.accountId)) throw new AppError('Choose a valid account', 400);
+    const accScope = bestScope(permissions, 'accounts.read');
+    if (!accScope || accScope === 'NONE') throw new AppError('You are not allowed to filter by account', 403);
+    const found = await findAccount(input.accountId, accScope, actor);
+    if (!found) throw new AppError('Account not found', 404);
+    accountId = input.accountId;
+  }
+
+  const filters: DashFilters = { teamId, employeeId, salesExecutiveId, serviceExecutiveId, accountId };
   const meta = await filterOptions(actor, permissions, filters, canFilterTeam, canFilterEmployee);
   return { filters, meta };
 }
@@ -172,10 +201,22 @@ async function filterOptions(
     }
   }
 
-  return { canFilterTeam, canFilterEmployee, teams, employees, applied };
+  const directory = await getExecutiveDirectory(actor, permissions, applied.teamId ?? null);
+
+  return {
+    canFilterTeam,
+    canFilterEmployee,
+    canFilterSales: directory.canFilterSales,
+    canFilterService: directory.canFilterService,
+    teams,
+    employees,
+    salesExecutives: directory.salesExecutives,
+    serviceExecutives: directory.serviceExecutives,
+    applied
+  };
 }
 
-/** Scope clause plus optional team/employee narrowing. */
+/** Scope clause plus optional team/employee/executive/account narrowing. */
 export function dashWhere(
   scope: PermissionScope,
   actor: Actor,
@@ -189,6 +230,10 @@ export function dashWhere(
     params.push(filters.teamId);
     extras.push(`${alias}.team_id = $${params.length}`);
   }
+  if (filters.accountId) {
+    params.push(filters.accountId);
+    extras.push(alias === 'a' ? `a.id = $${params.length}` : `${alias}.account_id = $${params.length}`);
+  }
   if (filters.employeeId) {
     params.push(filters.employeeId);
     const ref = `$${params.length}`;
@@ -196,6 +241,46 @@ export function dashWhere(
       extras.push(`(${alias}.owner_user_id = ${ref} OR ${alias}.assignee_user_id = ${ref})`);
     } else {
       extras.push(`${alias}.owner_user_id = ${ref}`);
+    }
+  }
+  const salesId = filters.salesExecutiveId ?? null;
+  const serviceId = filters.serviceExecutiveId ?? null;
+  if (salesId || serviceId) {
+    if (alias === 'c') {
+      if (serviceId) {
+        params.push(serviceId);
+        extras.push(`c.assignee_user_id = $${params.length}`);
+      }
+    } else if (alias === 'k') {
+      if (salesId && serviceId) {
+        params.push(salesId, serviceId);
+        extras.push(`((k.assignee_user_id = $${params.length - 1} AND k.complaint_id IS NULL) OR (k.assignee_user_id = $${params.length} AND k.complaint_id IS NOT NULL))`);
+      } else if (salesId) {
+        params.push(salesId);
+        extras.push(`k.assignee_user_id = $${params.length} AND k.complaint_id IS NULL`);
+      } else if (serviceId) {
+        params.push(serviceId);
+        extras.push(`k.assignee_user_id = $${params.length} AND k.complaint_id IS NOT NULL`);
+      }
+    } else if (alias === 'v') {
+      if (salesId && serviceId) {
+        params.push(salesId, serviceId);
+        extras.push(`((v.owner_user_id = $${params.length - 1} AND v.complaint_id IS NULL) OR (v.owner_user_id = $${params.length} AND v.complaint_id IS NOT NULL))`);
+      } else if (salesId) {
+        params.push(salesId);
+        extras.push(`v.owner_user_id = $${params.length} AND v.complaint_id IS NULL`);
+      } else if (serviceId) {
+        params.push(serviceId);
+        extras.push(`v.owner_user_id = $${params.length} AND v.complaint_id IS NOT NULL`);
+      }
+    } else if (alias === 's') {
+      if (salesId) {
+        params.push(salesId);
+        extras.push(`s.assignee_user_id = $${params.length}`);
+      }
+    } else if (salesId) {
+      params.push(salesId);
+      extras.push(`${alias}.owner_user_id = $${params.length}`);
     }
   }
   return extras.length ? `(${base}) AND ${extras.join(' AND ')}` : base;
