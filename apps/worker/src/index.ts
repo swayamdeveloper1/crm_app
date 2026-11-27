@@ -1,9 +1,11 @@
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { isOriginAllowed } from '../../api/src/config/cors';
+import type { R2BucketLike } from '../../api/src/modules/documents/documentStorage';
 type HyperdriveBinding = { connectionString: string };
 
 export interface WorkerEnv {
   HYPERDRIVE?: HyperdriveBinding;
+  DOCUMENTS_BUCKET?: R2BucketLike;
   NODE_ENV?: string;
   CLIENT_URL?: string;
   JWT_SECRET?: string;
@@ -107,7 +109,8 @@ const worker = {
     try {
       const app = await getApp();
       const { withRequestDb } = await import('../../api/src/config/database');
-      return await withRequestDb(() => handleRequest(app, request));
+      const { withDocumentBucket } = await import('../../api/src/modules/documents/documentStorage');
+      return await withRequestDb(() => withDocumentBucket(env.DOCUMENTS_BUCKET, () => handleRequest(app, request)));
     } catch (error) {
       console.error(error instanceof Error ? error.message : 'Worker request failed');
       const origin = request.headers.get('origin') || undefined;

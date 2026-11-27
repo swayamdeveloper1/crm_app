@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import { Request } from 'express';
 import { query } from '../../config/database';
 import { PermissionScope } from '../../constants/access';
+import { executeTransaction } from '../../services/dbService';
 import { AppError } from '../../utils/appError';
 import { bestScope, PermissionGrant } from '../access/accessControl';
 import { findAccount, scopeClause } from '../accounts/accounts.repository';
@@ -9,7 +11,7 @@ import { insertAudit } from '../audit/audit.repository';
 import { findContact } from '../contacts/contacts.repository';
 import { findProject } from '../projects/projects.repository';
 import { checkDocumentFile } from './documents.files';
-import { documentStorage } from './documentStorage';
+import { documentStorageFor, storageByName, StorageProviderName } from './documentStorage';
 
 const PARENTS = ['ACCOUNT', 'CONTACT', 'PROJECT', 'OPPORTUNITY', 'QUOTATION', 'COMPLAINT', 'PRODUCT'] as const;
 export type ParentType = typeof PARENTS[number];
@@ -45,9 +47,9 @@ type DocumentRow = {
   file_extension: string;
   mime_type: string;
   file_size: number;
-  storage_provider: 'MOCK';
-  storage_status: 'MOCK_NOT_PERSISTED';
-  storage_key: null;
+  storage_provider: StorageProviderName;
+  storage_status: 'MOCK_NOT_PERSISTED' | 'STORED';
+  storage_key: string | null;
   uploaded_by: string;
   uploader_name: string;
   created_at: Date;
@@ -101,7 +103,8 @@ async function visibleParent(type: ParentType, id: string, scope: PermissionScop
   if (!result.rows[0]) throw new AppError('Record not found', 404);
 }
 
-function present(row: DocumentRow) {
+export function presentDocument(row: DocumentRow) {
+  const downloadable = row.storage_status === 'STORED' && row.storage_provider !== 'MOCK';
   return {
     id: row.id,
     documentNo: row.document_no,
@@ -118,8 +121,9 @@ function present(row: DocumentRow) {
     uploadedBy: row.uploaded_by,
     uploaderName: row.uploader_name,
     createdAt: row.created_at,
-    downloadable: false,
-    message: 'Development mock upload only. File content is not permanently stored.'
+    downloadable,
+    url: downloadable ? `/documents/${row.id}/download` : null,
+    message: downloadable ? 'Stored attachment' : 'Development mock upload only. File content is not permanently stored.'
   };
 }
 
@@ -137,13 +141,14 @@ export async function listDocuments(grants: PermissionGrant[], actor: Actor, par
   await visibleParent(type, parentId, scope, actor, false);
   const offset = (page - 1) * pageSize;
   const [rows, total] = await Promise.all([
-    query<DocumentRow>(`${SELECT_DOCUMENT} WHERE d.parent_type = $1 AND d.parent_id = $2 AND d.deleted_at IS NULL ORDER BY d.created_at DESC LIMIT $3 OFFSET $4`, [type, parentId, pageSize, offset]),
+    query<DocumentRow>(`${SELECT_DOCUMENT} WHERE d.parent_type = $1 AND d.parent_id = $2 AND d.deleted_at IS NULL ORDER BY d.created_at ASC, d.id ASC LIMIT $3 OFFSET $4`, [type, parentId, pageSize, offset]),
     query<{ count: number }>(`SELECT COUNT(*)::int AS count FROM documents WHERE parent_type = $1 AND parent_id = $2 AND deleted_at IS NULL`, [type, parentId])
   ]);
-  return { items: rows.rows.map(present), total: total.rows[0].count, page, pageSize };
+  return { items: rows.rows.map(presentDocument), total: total.rows[0].count, page, pageSize };
 }
 
 async function loadVisible(id: string, grants: PermissionGrant[], actor: Actor, writing: boolean) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) throw new AppError('Document not found', 404);
   const found = await query<DocumentRow>(`${SELECT_DOCUMENT} WHERE d.id = $1 AND d.deleted_at IS NULL`, [id]);
   const row = found.rows[0];
   if (!row) throw new AppError('Document not found', 404);
@@ -153,7 +158,7 @@ async function loadVisible(id: string, grants: PermissionGrant[], actor: Actor, 
 }
 
 export async function getDocument(id: string, grants: PermissionGrant[], actor: Actor) {
-  return present(await loadVisible(id, grants, actor, false));
+  return presentDocument(await loadVisible(id, grants, actor, false));
 }
 
 export async function uploadDocument(grants: PermissionGrant[], actor: Actor, parentRaw: string, parentId: string, filename: string, declaredMime: string, bytes: Buffer, req: Request) {
@@ -166,31 +171,70 @@ export async function uploadDocument(grants: PermissionGrant[], actor: Actor, pa
   } catch (error) {
     throw new AppError(error instanceof Error ? error.message : 'The file is not allowed', 400);
   }
-  const stored = await documentStorage().store(bytes);
-  const created = await query<DocumentRow>(
-    `INSERT INTO documents (
-       document_no, parent_type, parent_id, original_filename, normalized_filename, file_extension, mime_type, file_size,
-       storage_provider, storage_status, storage_key, uploaded_by
-     ) VALUES (
-       'DOC-' || lpad(nextval('document_no_seq')::text, 6, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11
-     ) RETURNING id`,
-    [type, parentId, checked.originalFilename, checked.normalizedFilename, checked.extension, checked.mimeType, checked.size, stored.provider, stored.status, stored.key, actor.id]
-  );
-  await insertAudit({
-    actorUserId: actor.id,
-    action: 'document.uploaded',
-    entityType: 'document',
-    entityId: created.rows[0].id,
-    metadata: { parentType: type, parentId, extension: checked.extension, fileSize: checked.size, storageStatus: stored.status },
-    ...requestContext(req)
-  });
-  const saved = await query<DocumentRow>(`${SELECT_DOCUMENT} WHERE d.id = $1`, [created.rows[0].id]);
-  return present(saved.rows[0]);
+
+  const documentId = crypto.randomUUID();
+  const objectKey = `${type.toLowerCase()}/${parentId}/${documentId}.${checked.extension}`;
+  const provider = documentStorageFor(type);
+
+  if (provider.code === 'DATABASE') {
+    await executeTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO documents (
+           id, document_no, parent_type, parent_id, original_filename, normalized_filename, file_extension, mime_type, file_size,
+           storage_provider, storage_status, storage_key, uploaded_by
+         ) VALUES (
+           $1, 'DOC-' || lpad(nextval('document_no_seq')::text, 6, '0'), $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12
+         )`,
+        [documentId, type, parentId, checked.originalFilename, checked.normalizedFilename, checked.extension, checked.mimeType, checked.size, 'DATABASE', 'STORED', objectKey, actor.id]
+      );
+      await provider.store(bytes, objectKey, checked.mimeType, documentId, client);
+      await insertAudit({
+        actorUserId: actor.id,
+        action: 'document.uploaded',
+        entityType: 'document',
+        entityId: documentId,
+        metadata: { parentType: type, parentId, extension: checked.extension, fileSize: checked.size, storageStatus: 'STORED' },
+        ...requestContext(req)
+      }, client);
+    });
+  } else {
+    const stored = await provider.store(bytes, objectKey, checked.mimeType, documentId);
+    try {
+      await executeTransaction(async (client) => {
+        await client.query(
+          `INSERT INTO documents (
+             id, document_no, parent_type, parent_id, original_filename, normalized_filename, file_extension, mime_type, file_size,
+             storage_provider, storage_status, storage_key, uploaded_by
+           ) VALUES (
+             $1, 'DOC-' || lpad(nextval('document_no_seq')::text, 6, '0'), $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12
+           )`,
+          [documentId, type, parentId, checked.originalFilename, checked.normalizedFilename, checked.extension, checked.mimeType, checked.size, stored.provider, stored.status, stored.key, actor.id]
+        );
+        await insertAudit({
+          actorUserId: actor.id,
+          action: 'document.uploaded',
+          entityType: 'document',
+          entityId: documentId,
+          metadata: { parentType: type, parentId, extension: checked.extension, fileSize: checked.size, storageStatus: stored.status },
+          ...requestContext(req)
+        }, client);
+      });
+    } catch (error) {
+      await provider.remove(stored.key, documentId).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  const saved = await query<DocumentRow>(`${SELECT_DOCUMENT} WHERE d.id = $1`, [documentId]);
+  return presentDocument(saved.rows[0]);
 }
 
 export async function deleteDocument(id: string, grants: PermissionGrant[], actor: Actor, req: Request) {
   const row = await loadVisible(id, grants, actor, true);
   await query(`UPDATE documents SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND deleted_at IS NULL`, [row.id]);
+  if (row.storage_status === 'STORED') {
+    await storageByName(row.storage_provider).remove(row.storage_key, row.id).catch(() => undefined);
+  }
   await insertAudit({
     actorUserId: actor.id,
     action: 'document.deleted',
@@ -203,6 +247,15 @@ export async function deleteDocument(id: string, grants: PermissionGrant[], acto
 }
 
 export async function downloadDocument(id: string, grants: PermissionGrant[], actor: Actor) {
-  await loadVisible(id, grants, actor, false);
-  throw new AppError('This development upload has no stored file. Mock files cannot be downloaded.', 409);
+  const row = await loadVisible(id, grants, actor, false);
+  if (row.storage_provider === 'MOCK' || row.storage_status !== 'STORED') {
+    throw new AppError('This development upload has no stored file. Mock files cannot be downloaded.', 409);
+  }
+  const bytes = await storageByName(row.storage_provider).read(row.storage_key, row.id);
+  if (!bytes) throw new AppError('The attachment file is unavailable', 404);
+  return {
+    bytes,
+    filename: row.original_filename,
+    mimeType: row.mime_type
+  };
 }

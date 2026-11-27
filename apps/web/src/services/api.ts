@@ -43,6 +43,15 @@ export async function apiFile(endpoint: string) {
   const headers = new Headers();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const response = await fetch(`${API_BASE_URL}${endpoint}`, { headers });
-  if (!response.ok) throw new Error('The file could not be downloaded');
+  if (!response.ok) {
+    let message = 'The file could not be downloaded';
+    try {
+      const body = await response.json() as { message?: string };
+      if (body?.message) message = body.message;
+    } catch {
+      // Ignore non-JSON error responses
+    }
+    throw new Error(message);
+  }
   return response.blob();
 }

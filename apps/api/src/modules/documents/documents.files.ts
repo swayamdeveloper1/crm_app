@@ -5,6 +5,7 @@ const TYPES: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   png: 'image/png',
+  webp: 'image/webp',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 };
@@ -25,8 +26,10 @@ export function checkDocumentFile(filename: string, declaredMime: string, bytes:
   }
   const extension = original.split('.').pop()?.toLowerCase() ?? '';
   const mimeType = TYPES[extension];
-  if (!mimeType) throw new Error('Use a PDF, JPG, PNG, DOCX, or XLSX file');
-  if (declaredMime.trim().toLowerCase() !== mimeType) throw new Error('The file type does not match its extension');
+  if (!mimeType) throw new Error('Use a PDF, JPG, JPEG, PNG, WEBP, DOCX, or XLSX file');
+  const rawMime = declaredMime.trim().toLowerCase();
+  const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  if (normalizedMime !== mimeType) throw new Error('The file type does not match its extension');
   if (bytes.length === 0) throw new Error('The file is empty');
   if (bytes.length > MAX_DOCUMENT_BYTES) throw new Error('The file is larger than 20 MB');
   if (!signatureMatches(extension, bytes)) throw new Error('The file content does not match its type');
@@ -48,6 +51,11 @@ function signatureMatches(extension: string, bytes: Buffer): boolean {
   if (extension === 'pdf') return bytes.subarray(0, 5).toString('latin1') === '%PDF-';
   if (extension === 'jpg' || extension === 'jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (extension === 'png') return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (extension === 'webp') {
+    return bytes.length >= 12
+      && bytes.subarray(0, 4).toString('latin1') === 'RIFF'
+      && bytes.subarray(8, 12).toString('latin1') === 'WEBP';
+  }
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) return false;
   const text = bytes.toString('latin1');
   return extension === 'docx' ? text.includes('word/') : text.includes('xl/');

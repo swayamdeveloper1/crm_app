@@ -1114,8 +1114,55 @@ export async function listProducts(filters: Record<string, string | undefined>) 
   );
   const items = result.rows.map((row: any) => ({
     id: row.id, code: row.code, name: row.name, description: row.description, defaultPrice: row.default_price, isActive: row.is_active,
-    categoryId: row.category_id, unitId: row.unit_id, taxCategoryId: row.tax_category_id, unitLabel: row.unit_label, taxRate: row.tax_rate
+    categoryId: row.category_id, unitId: row.unit_id, taxCategoryId: row.tax_category_id, unitLabel: row.unit_label, taxRate: row.tax_rate,
+    attachments: [] as Array<{
+      id: string;
+      documentNo: string;
+      originalFilename: string;
+      fileExtension: string;
+      mimeType: string;
+      fileSize: number;
+      downloadable: boolean;
+      url: string | null;
+    }>
   }));
+  if (items.length > 0) {
+    const docs = await query<{
+      id: string;
+      document_no: string;
+      parent_id: string;
+      original_filename: string;
+      file_extension: string;
+      mime_type: string;
+      file_size: number;
+      storage_provider: string;
+      storage_status: string;
+    }>(
+      `SELECT id, document_no, parent_id, original_filename, file_extension, mime_type, file_size, storage_provider, storage_status
+       FROM documents
+       WHERE parent_type = 'PRODUCT' AND parent_id = ANY($1::uuid[]) AND deleted_at IS NULL
+       ORDER BY created_at ASC, id ASC`,
+      [items.map((item) => item.id)]
+    );
+    const byProduct = new Map<string, typeof items[number]['attachments']>();
+    for (const doc of docs.rows) {
+      const downloadable = doc.storage_status === 'STORED' && doc.storage_provider !== 'MOCK';
+      const entry = {
+        id: doc.id,
+        documentNo: doc.document_no,
+        originalFilename: doc.original_filename,
+        fileExtension: doc.file_extension,
+        mimeType: doc.mime_type,
+        fileSize: doc.file_size,
+        downloadable,
+        url: downloadable ? `/documents/${doc.id}/download` : null
+      };
+      const list = byProduct.get(doc.parent_id);
+      if (list) list.push(entry);
+      else byProduct.set(doc.parent_id, [entry]);
+    }
+    for (const item of items) item.attachments = byProduct.get(item.id) ?? [];
+  }
   const currency = await query<{ currency_code: string }>('SELECT currency_code FROM organization_profile LIMIT 1');
   return { items, page, pageSize, total, totalPages, currencyCode: currency.rows[0]?.currency_code ?? null };
 }

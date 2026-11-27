@@ -1,7 +1,14 @@
 import { CorsOptions } from 'cors';
 
 export const allowedMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
-export const allowedHeaders = ['Content-Type', 'Authorization'];
+export const allowedHeaders = [
+  'Content-Type',
+  'Authorization',
+  'X-Parent-Type',
+  'X-Parent-Id',
+  'X-Document-Filename',
+  'X-Document-Mime'
+];
 
 function configuredOrigins(): Set<string> {
   return new Set(

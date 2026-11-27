@@ -58,7 +58,10 @@ export async function upload(req: Request, res: Response, next: NextFunction) {
       req.body,
       req
     );
-    sendSuccess(res, saved, 'Development mock upload recorded. File content is not stored.', CREATED);
+    const message = saved.downloadable
+      ? 'Attachment uploaded.'
+      : 'Development mock upload recorded. File content is not stored.';
+    sendSuccess(res, saved, message, CREATED);
   } catch (error) { next(error); }
 }
 
@@ -68,6 +71,15 @@ export async function remove(req: Request, res: Response, next: NextFunction) {
 }
 
 export async function download(req: Request, res: Response, next: NextFunction) {
-  try { await downloadDocument(req.params.id, req.user?.permissions ?? [], actor(req)); }
-  catch (error) { next(error); }
+  try {
+    const file = await downloadDocument(req.params.id, req.user?.permissions ?? [], actor(req));
+    const disposition = req.query.inline === '1' ? 'inline' : 'attachment';
+    const fallbackName = file.filename.replace(/["\\\r\n]/g, '_');
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Length', String(file.bytes.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Content-Disposition', `${disposition}; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+    res.send(file.bytes);
+  } catch (error) { next(error); }
 }
