@@ -11,7 +11,7 @@ import { findProject } from '../projects/projects.repository';
 import { checkDocumentFile } from './documents.files';
 import { documentStorage } from './documentStorage';
 
-const PARENTS = ['ACCOUNT', 'CONTACT', 'PROJECT', 'OPPORTUNITY', 'QUOTATION', 'COMPLAINT'] as const;
+const PARENTS = ['ACCOUNT', 'CONTACT', 'PROJECT', 'OPPORTUNITY', 'QUOTATION', 'COMPLAINT', 'PRODUCT'] as const;
 export type ParentType = typeof PARENTS[number];
 
 const READ: Record<ParentType, string> = {
@@ -20,7 +20,8 @@ const READ: Record<ParentType, string> = {
   PROJECT: 'projects.read',
   OPPORTUNITY: 'opportunities.read',
   QUOTATION: 'quotations.read',
-  COMPLAINT: 'complaints.read'
+  COMPLAINT: 'complaints.read',
+  PRODUCT: 'products.read'
 };
 
 const WRITE: Record<ParentType, string> = {
@@ -29,7 +30,8 @@ const WRITE: Record<ParentType, string> = {
   PROJECT: 'projects.write',
   OPPORTUNITY: 'opportunities.write',
   QUOTATION: 'quotations.write',
-  COMPLAINT: 'complaints.write'
+  COMPLAINT: 'complaints.write',
+  PRODUCT: 'products.write'
 };
 
 type Actor = { id: string; teamId: string | null };
@@ -83,6 +85,13 @@ async function visibleParent(type: ParentType, id: string, scope: PermissionScop
     const row = await findProject(id, scope, actor);
     if (!row) throw new AppError('Record not found', 404);
     if (writing && !row.is_active) throw new AppError('Documents cannot be added to an inactive project', 409);
+    return;
+  }
+  if (type === 'PRODUCT') {
+    const found = await query<{ id: string; is_active: boolean }>(`SELECT id, is_active FROM products WHERE id = $1`, [id]);
+    const row = found.rows[0];
+    if (!row) throw new AppError('Record not found', 404);
+    if (writing && !row.is_active) throw new AppError('Documents cannot be added to an inactive product', 409);
     return;
   }
   const alias = type === 'OPPORTUNITY' ? 'o' : type === 'QUOTATION' ? 'q' : 'c';

@@ -71,6 +71,12 @@ body:has(.crm) { min-height: 0; }
 .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .g-main { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
 .crm-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.safe-upload { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.safe-upload-actions .btn { min-height: 40px; }
+.safe-upload-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.safe-upload-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-alt); font-size: 13px; font-weight: 600; }
+.safe-upload-list .crm-icon { width: 28px; height: 28px; border-radius: 8px; }
 .muted { color: var(--text-muted); }
 .small { font-size: 12px; }
 .b { font-weight: 700; }

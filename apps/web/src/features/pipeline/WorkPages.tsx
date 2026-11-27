@@ -1,7 +1,7 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { recordPath } from '../crm/NotificationCenter';
-import { apiRequest } from '../../services/api';
+import { apiBinary, apiRequest } from '../../services/api';
 import { OptionSelect } from '../../components/forms/LinkedSelects';
 import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
 import { DataTable } from '../../components/crm/DataTable';
@@ -16,6 +16,9 @@ import { FilterPanel } from '../../components/crm/FilterPanel';
 import { ListPager } from './ListPager';
 import { optionIdAfterOptionsLoad } from './productFormOptions';
 import { CURRENCY_CONFIG, formatMoney } from '../../lib/money';
+import { DocumentsPanel } from '../documents/DocumentsPanel';
+import { SafeFilePicker } from '../documents/SafeFilePicker';
+import { mimeForFile } from '../documents/safeUpload';
 
 type Row = Record<string, string | number | boolean | null>;
 
@@ -215,6 +218,17 @@ export function ProductsPage() {
   );
 }
 
+async function uploadProductFiles(productId: string, files: File[]) {
+  for (const file of files) {
+    await apiBinary('/documents', await file.arrayBuffer(), {
+      'X-Parent-Type': 'PRODUCT',
+      'X-Parent-Id': productId,
+      'X-Document-Filename': encodeURIComponent(file.name),
+      'X-Document-Mime': mimeForFile(file)
+    });
+  }
+}
+
 function ProductForm({ onSaved, product, onCancel }: { onSaved: () => void; product?: ProductRow; onCancel?: () => void }) {
   const [lists, setLists] = useState<Record<string, Array<{ id: string; label: string }>>>({});
   const [notice, setNotice] = useState('');
@@ -225,6 +239,7 @@ function ProductForm({ onSaved, product, onCancel }: { onSaved: () => void; prod
   const [active, setActive] = useState(product?.isActive !== false);
   const [pendingOff, setPendingOff] = useState<Record<string, unknown> | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   useEffect(() => {
     apiRequest('/masters/reference')
       .then((res) => { setLists(res.data as Record<string, Array<{ id: string; label: string }>>); setListsStatus('ready'); })
@@ -239,11 +254,16 @@ function ProductForm({ onSaved, product, onCancel }: { onSaved: () => void; prod
     if (saving) return;
     setSaving(true);
     try {
-      await apiRequest(product ? `/products/${product.id}` : '/products', {
+      const saved = await apiRequest(product ? `/products/${product.id}` : '/products', {
         method: product ? 'PATCH' : 'POST',
         body: JSON.stringify(body)
       });
-      setNotice(product ? 'Product updated.' : 'Product saved.');
+      if (!product && pendingFiles.length) {
+        const created = saved.data as { id: string };
+        await uploadProductFiles(created.id, pendingFiles);
+        setPendingFiles([]);
+      }
+      setNotice(product ? 'Product updated.' : pendingFiles.length ? 'Product and files saved.' : 'Product saved.');
       setPendingOff(null);
       if (!product) reset?.reset();
       onSaved();
@@ -270,30 +290,46 @@ function ProductForm({ onSaved, product, onCancel }: { onSaved: () => void; prod
     await persist(body, event.currentTarget);
   };
   return (
-    <form className="crm-card" onSubmit={submit} style={{ marginBottom: 16 }}>
-      <h3>{product ? `Edit ${product.code}` : 'Add product'}</h3>
-      {product ? <p className="small muted">The product code stays the same. Deactivating it keeps historical quotation lines unchanged.</p> : null}
-      <div className="crm-grid g2">
-        <label className="crm-field">Code<input name="code" defaultValue={product?.code ?? ''} placeholder="e.g. SP-540" readOnly={Boolean(product)} /></label>
-        <label className="crm-field">Name<input name="name" defaultValue={product?.name ?? ''} placeholder="e.g. Solar panel 540W" /></label>
-        <OptionSelect label="Category" placeholder="Search and select a category" value={categoryId} selectedLabel={(lists.product_categories ?? []).find((row) => row.id === categoryId)?.label ?? ''} options={(lists.product_categories ?? []).map((row) => ({ id: row.id, label: row.label }))} status={listsStatus} emptyText="No product categories are available." errorText="Catalogue masters could not be loaded." onSelect={setCategoryId} onClear={() => setCategoryId('')} />
-        <label className="crm-field">Unit<select name="unitId" value={unitId} onChange={(event) => setUnitId(event.target.value)}>{(lists.units ?? []).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
-        <label className="crm-field">Tax<select name="taxCategoryId" value={taxCategoryId} onChange={(event) => setTaxCategoryId(event.target.value)}>{(lists.tax_categories ?? []).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
-        <label className="crm-field">Default price<input name="defaultPrice" defaultValue={product?.defaultPrice ?? ''} placeholder="Price for one unit" /></label>
-        <label className="crm-field">Description<input name="description" defaultValue={product?.description ?? ''} /></label>
-        {product ? <label className="crm-field">Status<select value={active ? 'true' : 'false'} onChange={(event) => setActive(event.target.value === 'true')}><option value="true">Active</option><option value="false">Inactive</option></select></label> : null}
-      </div>
-      <div className="crm-row">
-        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : product ? (active ? 'Save product' : 'Save and deactivate') : 'Save product'}</button>
-        {onCancel ? <button className="btn btn-outline" type="button" onClick={onCancel}>Cancel</button> : null}
-      </div>
-      {notice ? <p role="status">{notice}</p> : null}
-      {pendingOff ? (
-        <ConfirmDialog title={`Deactivate ${product?.code}?`} confirmLabel="Deactivate product" busy={saving} onConfirm={() => persist(pendingOff)} onCancel={() => { if (!saving) setPendingOff(null); }}>
-          <p>{product?.name} stays in the catalogue and on existing quotations. It cannot be chosen for a new quotation.</p>
-        </ConfirmDialog>
-      ) : null}
-    </form>
+    <>
+      <form className="crm-card" onSubmit={submit} style={{ marginBottom: 16 }}>
+        <h3>{product ? `Edit ${product.code}` : 'Add product'}</h3>
+        {product ? <p className="small muted">The product code stays the same. Deactivating it keeps historical quotation lines unchanged.</p> : null}
+        <div className="crm-grid g2">
+          <label className="crm-field">Code<input name="code" defaultValue={product?.code ?? ''} placeholder="e.g. SP-540" readOnly={Boolean(product)} /></label>
+          <label className="crm-field">Name<input name="name" defaultValue={product?.name ?? ''} placeholder="e.g. Solar panel 540W" /></label>
+          <OptionSelect label="Category" placeholder="Search and select a category" value={categoryId} selectedLabel={(lists.product_categories ?? []).find((row) => row.id === categoryId)?.label ?? ''} options={(lists.product_categories ?? []).map((row) => ({ id: row.id, label: row.label }))} status={listsStatus} emptyText="No product categories are available." errorText="Catalogue masters could not be loaded." onSelect={setCategoryId} onClear={() => setCategoryId('')} />
+          <label className="crm-field">Unit<select name="unitId" value={unitId} onChange={(event) => setUnitId(event.target.value)}>{(lists.units ?? []).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
+          <label className="crm-field">Tax<select name="taxCategoryId" value={taxCategoryId} onChange={(event) => setTaxCategoryId(event.target.value)}>{(lists.tax_categories ?? []).map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
+          <label className="crm-field">Default price<input name="defaultPrice" defaultValue={product?.defaultPrice ?? ''} placeholder="Price for one unit" /></label>
+          <label className="crm-field">Description<input name="description" defaultValue={product?.description ?? ''} /></label>
+          {product ? <label className="crm-field">Status<select value={active ? 'true' : 'false'} onChange={(event) => setActive(event.target.value === 'true')}><option value="true">Active</option><option value="false">Inactive</option></select></label> : null}
+        </div>
+        {!product ? (
+          <label className="crm-field" style={{ display: 'block', marginTop: 12 }}>
+            Attachments
+            <SafeFilePicker
+              kind="media"
+              files={pendingFiles}
+              disabled={saving}
+              onChange={setPendingFiles}
+              onError={setNotice}
+              hint="JPG, PNG, or PDF up to 20 MB. On a phone, use Camera or Files."
+            />
+          </label>
+        ) : null}
+        <div className="crm-row">
+          <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : product ? (active ? 'Save product' : 'Save and deactivate') : 'Save product'}</button>
+          {onCancel ? <button className="btn btn-outline" type="button" onClick={onCancel}>Cancel</button> : null}
+        </div>
+        {notice ? <p role="status">{notice}</p> : null}
+        {pendingOff ? (
+          <ConfirmDialog title={`Deactivate ${product?.code}?`} confirmLabel="Deactivate product" busy={saving} onConfirm={() => persist(pendingOff)} onCancel={() => { if (!saving) setPendingOff(null); }}>
+            <p>{product?.name} stays in the catalogue and on existing quotations. It cannot be chosen for a new quotation.</p>
+          </ConfirmDialog>
+        ) : null}
+      </form>
+      {product ? <DocumentsPanel parentType="PRODUCT" parentId={product.id} kind="media" /> : null}
+    </>
   );
 }
 

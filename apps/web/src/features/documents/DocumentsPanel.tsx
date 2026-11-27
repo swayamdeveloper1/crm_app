@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiBinary, apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
@@ -7,15 +7,8 @@ import { DataTable } from '../../components/crm/DataTable';
 import { Notice } from '../../components/crm/ListingState';
 import { RowActions } from '../../components/crm/RowActions';
 import { ListPager } from '../pipeline/ListPager';
-
-const MIME: Record<string, string> = {
-  pdf: 'application/pdf',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-};
+import { SafeFilePicker } from './SafeFilePicker';
+import { mimeForFile, UploadKind } from './safeUpload';
 
 const WRITE: Record<string, string> = {
   ACCOUNT: 'accounts.write',
@@ -23,7 +16,8 @@ const WRITE: Record<string, string> = {
   PROJECT: 'projects.write',
   OPPORTUNITY: 'opportunities.write',
   QUOTATION: 'quotations.write',
-  COMPLAINT: 'complaints.write'
+  COMPLAINT: 'complaints.write',
+  PRODUCT: 'products.write'
 };
 
 type DocumentRow = {
@@ -37,10 +31,19 @@ type DocumentRow = {
   storageStatus: string;
 };
 
-export function DocumentsPanel({ parentType, parentId }: { parentType: string; parentId: string }) {
+export function DocumentsPanel({
+  parentType,
+  parentId,
+  kind = 'documents'
+}: {
+  parentType: string;
+  parentId: string;
+  kind?: UploadKind;
+}) {
   const { user } = useAuth();
   const canWrite = can(user, WRITE[parentType] ?? '');
   const [rows, setRows] = useState<DocumentRow[] | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
@@ -64,44 +67,27 @@ export function DocumentsPanel({ parentType, parentId }: { parentType: string; p
       .finally(() => setLoading(false));
   }, [parentType, parentId, attempt, page]);
 
-  const upload = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const input = event.currentTarget.elements.namedItem('file');
-    const file = input instanceof HTMLInputElement ? input.files?.[0] : undefined;
-    if (!file) {
-      setNotice('Choose a file.');
-      return;
-    }
-    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-    const mime = MIME[extension];
-    if (!mime) {
-      setNotice('Use a PDF, JPG, PNG, DOCX, or XLSX file.');
-      return;
-    }
-    if (file.type && file.type !== mime) {
-      setNotice('The file type does not match its extension.');
-      return;
-    }
-    if (file.size === 0) {
-      setNotice('The file is empty.');
-      return;
-    }
-    if (file.size > 20 * 1024 * 1024) {
-      setNotice('The file is larger than 20 MB.');
+  const uploadSelected = async () => {
+    if (!pendingFiles.length) {
+      setNoticeTone('bad');
+      setNotice(kind === 'media' ? 'Choose an image or PDF.' : 'Choose a file.');
       return;
     }
     setBusy(true);
     setNotice('');
     try {
-      const saved = await apiBinary('/documents', await file.arrayBuffer(), {
-        'X-Parent-Type': parentType,
-        'X-Parent-Id': parentId,
-        'X-Document-Filename': encodeURIComponent(file.name),
-        'X-Document-Mime': mime
-      });
+      for (const file of pendingFiles) {
+        const mime = mimeForFile(file);
+        await apiBinary('/documents', await file.arrayBuffer(), {
+          'X-Parent-Type': parentType,
+          'X-Parent-Id': parentId,
+          'X-Document-Filename': encodeURIComponent(file.name),
+          'X-Document-Mime': mime
+        });
+      }
       setNoticeTone('ok');
-      setNotice(saved.message);
-      event.currentTarget.reset();
+      setNotice(pendingFiles.length === 1 ? 'Upload recorded.' : `${pendingFiles.length} uploads recorded.`);
+      setPendingFiles([]);
       setAttempt((current) => current + 1);
     } catch (err: unknown) {
       setNoticeTone('bad');
@@ -130,14 +116,23 @@ export function DocumentsPanel({ parentType, parentId }: { parentType: string; p
 
   return (
     <section className="crm-card" style={{ marginTop: 16 }}>
-      <h3>Documents</h3>
+      <h3>{kind === 'media' ? 'Images & PDFs' : 'Documents'}</h3>
       <p className="small muted">Development mock upload only. File content is not permanently stored. R2 integration will enable actual private document storage.</p>
-      <p className="small muted">PDF, JPG, PNG, DOCX, and XLSX up to 20 MB. There is no download for a mock file.</p>
       {canWrite ? (
-        <form className="crm-row" onSubmit={upload}>
-          <label className="crm-field">File<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx" /></label>
-          <button className="btn btn-outline" type="submit" disabled={busy}>Record mock upload</button>
-        </form>
+        <div className="form-stack" style={{ marginBottom: 12 }}>
+          <SafeFilePicker
+            kind={kind}
+            files={pendingFiles}
+            disabled={busy}
+            onChange={setPendingFiles}
+            onError={(message) => { setNoticeTone('bad'); setNotice(message); }}
+          />
+          <div className="crm-row">
+            <button className="btn btn-outline" type="button" disabled={busy || pendingFiles.length === 0} onClick={uploadSelected}>
+              {busy ? 'Uploading…' : 'Upload selected'}
+            </button>
+          </div>
+        </div>
       ) : null}
       {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
       {error ? <p role="alert">{error}</p> : null}
@@ -164,7 +159,7 @@ export function DocumentsPanel({ parentType, parentId }: { parentType: string; p
       <ListPager page={page} totalPages={pages.totalPages} total={pages.total} loading={loading} onPage={setPage} />
       {pending ? (
         <ConfirmDialog title={`Remove ${pending.originalFilename}?`} confirmLabel="Remove document" busy={busy} onConfirm={remove} onCancel={() => { if (!busy) setPending(null); }}>
-          <p>This hides the document on this record. The parent account, quotation, or complaint is not changed, and the audit entry stays.</p>
+          <p>This hides the document on this record. The parent account, quotation, complaint, or product is not changed, and the audit entry stays.</p>
         </ConfirmDialog>
       ) : null}
     </section>
