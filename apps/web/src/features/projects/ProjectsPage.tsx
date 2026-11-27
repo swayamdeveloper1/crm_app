@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
+import { OwnerSelect } from '../../components/forms/LinkedSelects';
 import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
 import { DataTable } from '../../components/crm/DataTable';
 import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
@@ -125,10 +126,14 @@ export function ProjectsPage() {
           <option value="false">Inactive</option>
         </select>
         {owners.length > 1 ? (
-          <select aria-label="Owner" value={ownerId} onChange={(event) => { setPage(1); setOwnerId(event.target.value); }}>
-            <option value="">All owners</option>
-            {owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
-          </select>
+          <OwnerSelect
+            label="Owner"
+            value={ownerId}
+            owners={owners}
+            compact
+            placeholder="Filter by owner"
+            onChange={(next) => { setPage(1); setOwnerId(next); }}
+          />
         ) : null}
       </form>
       {loading && !result ? <LoadingState /> : null}

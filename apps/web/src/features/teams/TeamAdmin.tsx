@@ -9,6 +9,7 @@ import { DataTable } from '../../components/crm/DataTable';
 import { EmptyState, Notice } from '../../components/crm/ListingState';
 import { RowActions } from '../../components/crm/RowActions';
 import { StatusBadge } from '../../components/crm/StatusBadge';
+import { OwnerSelect } from '../../components/forms/LinkedSelects';
 import { Button } from '../../components/ui/Button';
 
 type TeamRow = {
@@ -143,12 +144,14 @@ export function TeamAdmin() {
           <label className="crm-field"><span>Team name<abbr className="req" title="Required">*</abbr></span>
             <input value={name} placeholder="e.g. West sales" onChange={(event) => setName(event.target.value)} required />
           </label>
-          <label className="crm-field">Manager
-            <select className="plain" value={managerUserId} onChange={(event) => setManagerUserId(event.target.value)} required>
-              <option value="">Select a manager</option>
-              {managers.map((manager) => <option key={manager.id} value={manager.id}>{manager.name}</option>)}
-            </select>
-          </label>
+          <OwnerSelect
+            label="Manager"
+            value={managerUserId}
+            owners={managers}
+            required
+            placeholder="Search and select a manager"
+            onChange={setManagerUserId}
+          />
           <Button type="submit">Create team</Button>
         </form>
       )}
@@ -168,13 +171,19 @@ export function TeamAdmin() {
             <label className="crm-field"><span>Team name<abbr className="req" title="Required">*</abbr></span>
               <input value={editName} placeholder="e.g. West sales" onChange={(event) => setEditName(event.target.value)} required />
             </label>
-            <label className="crm-field"><span>Manager<abbr className="req" title="Required">*</abbr></span>
-              <select value={editManager} onChange={(event) => setEditManager(event.target.value)} required>
-                <option value="">Select a manager</option>
-                {managers.map((manager) => <option key={manager.id} value={manager.id}>{manager.name}</option>)}
-                {editManager && !managers.some((manager) => manager.id === editManager) ? <option value={editManager}>{editing.manager_name || 'Current manager'}</option> : null}
-              </select>
-            </label>
+            <OwnerSelect
+              label="Manager"
+              value={editManager}
+              owners={
+                editManager && !managers.some((manager) => manager.id === editManager)
+                  ? [...managers, { id: editManager, name: editing.manager_name || 'Current manager', roles: [], is_active: true }]
+                  : managers
+              }
+              required
+              emptyOptionLabel={editing.manager_name || 'Current manager'}
+              placeholder="Search and select a manager"
+              onChange={setEditManager}
+            />
             <div className="crm-row">
               <button className="btn btn-primary" type="submit" disabled={savingEdit}>{savingEdit ? 'Saving…' : 'Save team'}</button>
               <button className="btn btn-outline" type="button" disabled={savingEdit} onClick={() => setEditing(null)}>Cancel</button>

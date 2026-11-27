@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
+import { OwnerSelect } from '../../components/forms/LinkedSelects';
 import { DataTable } from '../../components/crm/DataTable';
 import { EmptyState, ErrorState, LoadingState } from '../../components/crm/ListingState';
 import { RowActions } from '../../components/crm/RowActions';
@@ -116,10 +117,14 @@ export function EnquiriesPage() {
           {ENQUIRY_PRIORITIES.map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
         </select>
         {owners.length > 1 ? (
-          <select aria-label="Owner" value={ownerId} onChange={(event) => { setPage(1); setOwnerId(event.target.value); }}>
-            <option value="">All owners</option>
-            {owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
-          </select>
+          <OwnerSelect
+            label="Owner"
+            value={ownerId}
+            owners={owners}
+            compact
+            placeholder="Filter by owner"
+            onChange={(next) => { setPage(1); setOwnerId(next); }}
+          />
         ) : null}
         <label>Received from<input aria-label="Received from" type="date" value={receivedFrom} onChange={(event) => { setPage(1); setReceivedFrom(event.target.value); }} /></label>
         <label>Received to<input aria-label="Received to" type="date" value={receivedTo} onChange={(event) => { setPage(1); setReceivedTo(event.target.value); }} /></label>

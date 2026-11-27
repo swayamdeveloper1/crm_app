@@ -8,7 +8,7 @@ import { can } from '../../utils/permissions';
 import { ActivityHistory, FollowUpList } from './ActivityHistory';
 import { ListPager } from './ListPager';
 import { DocumentsPanel } from '../documents/DocumentsPanel';
-import { AccountSelect, OptionSelect } from '../../components/forms/LinkedSelects';
+import { AccountSelect, OpportunitySelect, OptionSelect, ProductSelect } from '../../components/forms/LinkedSelects';
 import { DataTable } from '../../components/crm/DataTable';
 import { FilterPanel } from '../../components/crm/FilterPanel';
 import { FormActions, FormSection } from '../../components/crm/FormSection';
@@ -431,12 +431,17 @@ export function OpportunityDetail() {
               <label className="crm-field">Won without an accepted quotation
                 <textarea value={exception} placeholder="Required only when no quotation has been accepted. At least 8 characters." onChange={(event) => setException(event.target.value)} />
               </label>
-              <label className="crm-field">Link an existing project
-                <select value={projectId} onChange={(event) => { setProjectId(event.target.value); if (event.target.value) setProjectName(''); }}>
-                  <option value="">No project handoff</option>
-                  {projects.map((project) => <option key={project.id} value={project.id}>{project.projectCode} · {project.name}</option>)}
-                </select>
-              </label>
+              <OptionSelect
+                label="Link an existing project"
+                placeholder="Search projects by name or code"
+                value={projectId}
+                selectedLabel={projects.find((project) => project.id === projectId) ? `${projects.find((project) => project.id === projectId)?.projectCode} · ${projects.find((project) => project.id === projectId)?.name}` : ''}
+                options={projects.map((project) => ({ id: project.id, label: project.name, hint: project.projectCode }))}
+                emptyText="This account has no projects to link."
+                errorText={projectError || 'Projects could not be loaded.'}
+                onSelect={(id) => { setProjectId(id); setProjectName(''); }}
+                onClear={() => setProjectId('')}
+              />
               {projectError ? <p className="small text-danger" role="alert">{projectError}</p> : null}
               <label className="crm-field">Or create a project
                 <input value={projectName} placeholder="New project name" onChange={(event) => { setProjectName(event.target.value); if (event.target.value) setProjectId(''); }} />
@@ -548,23 +553,18 @@ export function QuotationsPage() {
   );
 }
 
-function loadActiveProducts() {
-  return collectPages<{ id: string; name: string; defaultPrice: string }>('/products?active=true');
-}
-
 export function QuotationForm() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
-  const [products, setProducts] = useState<Array<{ id: string; name: string; defaultPrice: string }>>([]);
   const [opportunityId, setOpportunityId] = useState(params.get('opportunityId') ?? '');
   const [accountId, setAccountId] = useState(params.get('accountId') ?? '');
+  const [accountName, setAccountName] = useState('');
+  const [opportunityLabel, setOpportunityLabel] = useState('');
   const [quoteDate, setQuoteDate] = useState(new Date().toISOString().slice(0, 10));
   const [validUntil, setValidUntil] = useState('');
-  const [lines, setLines] = useState<Array<{ productId: string; quantity: string; rate: string; discountPct: string }>>([{ productId: '', quantity: '1', rate: '', discountPct: '0' }]);
+  const [lines, setLines] = useState<Array<{ productId: string; quantity: string; rate: string; discountPct: string; productLabel?: string }>>([{ productId: '', quantity: '1', rate: '', discountPct: '0' }]);
   const [error, setError] = useState('');
-  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [currency, setCurrency] = useState<string | null>(CURRENCY_CONFIG.code);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -573,38 +573,39 @@ export function QuotationForm() {
       .catch(() => setCurrency(CURRENCY_CONFIG.code));
   }, []);
   useEffect(() => {
-    setListStatus('loading');
-    Promise.all([
-      collectPages<Opportunity>('/opportunities?status=OPEN'),
-      loadActiveProducts()
-    ]).then(([opportunityRows, productRows]) => {
-      setOpportunities(opportunityRows);
-      setProducts(productRows);
-      setListStatus('ready');
-    }).catch((err: unknown) => {
-      setOpportunities([]);
-      setProducts([]);
-      setError(err instanceof Error ? err.message : 'The quotation lists could not be loaded');
-      setListStatus('error');
-    });
     if (!id) return;
     apiRequest(`/quotations/${id}`).then((res) => {
       const row = res.data as Quotation;
-      setOpportunityId(row.opportunityId); setAccountId(row.accountId); setQuoteDate(dateInput(row.quoteDate)); setValidUntil(dateInput(row.validUntil));
-      setLines(row.lines.map((line) => ({ productId: line.product_id ?? '', quantity: line.quantity, rate: line.rate, discountPct: line.discount_pct })));
+      setOpportunityId(row.opportunityId);
+      setAccountId(row.accountId);
+      setAccountName(row.accountName);
+      setOpportunityLabel(row.opportunityNo);
+      setQuoteDate(dateInput(row.quoteDate));
+      setValidUntil(dateInput(row.validUntil));
+      setLines(row.lines.map((line) => ({
+        productId: line.product_id ?? '',
+        quantity: line.quantity,
+        rate: line.rate,
+        discountPct: line.discount_pct,
+        productLabel: line.description
+      })));
     }).catch((err: unknown) => setError(messageOf(err)));
   }, [id]);
   const preview = lines.reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.rate || 0) * (1 - Number(line.discountPct || 0) / 100), 0);
-  const chosenOpportunity = opportunities.find((row) => row.id === opportunityId);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
-    const opportunity = opportunities.find((row) => row.id === opportunityId);
     setSaving(true);
     try {
       const res = await apiRequest(id ? `/quotations/${id}` : '/quotations', {
         method: id ? 'PUT' : 'POST',
-        body: JSON.stringify({ opportunityId, accountId: accountId || opportunity?.accountId, quoteDate, validUntil: validUntil || null, lines })
+        body: JSON.stringify({
+          opportunityId,
+          accountId: accountId || undefined,
+          quoteDate,
+          validUntil: validUntil || null,
+          lines: lines.map(({ productId, quantity, rate, discountPct }) => ({ productId, quantity, rate, discountPct }))
+        })
       });
       navigate(`/dashboard/quotations/${(res.data as Quotation).id}`);
     } catch (err: unknown) { setError(messageOf(err)); }
@@ -618,19 +619,26 @@ export function QuotationForm() {
       <form className="form-stack" onSubmit={submit}>
         <section className="crm-card">
           <h3>Customer details</h3>
-          <OptionSelect
+          <OpportunitySelect
             label="Opportunity"
-            placeholder="Search and select an open opportunity"
             value={opportunityId}
-            selectedLabel={chosenOpportunity ? `${chosenOpportunity.opportunityNo} · ${chosenOpportunity.title}` : ''}
-            options={opportunities.map((row) => ({ id: row.id, label: row.title, hint: row.opportunityNo }))}
-            status={listStatus}
-            emptyText="No open opportunities are available."
-            errorText="Opportunities could not be loaded."
-            onSelect={(id) => { const next = opportunities.find((row) => row.id === id); setOpportunityId(id); setAccountId(next?.accountId ?? ''); }}
-            onClear={() => { setOpportunityId(''); setAccountId(''); }}
+            initialLabel={opportunityLabel}
+            required
+            onChange={(next) => {
+              setOpportunityId(next);
+              if (!next) {
+                setAccountId('');
+                setAccountName('');
+                setOpportunityLabel('');
+              }
+            }}
+            onPicked={(row) => {
+              setAccountId(row?.accountId ?? '');
+              setAccountName(row?.accountName ?? '');
+              setOpportunityLabel(row ? `${row.opportunityNo} · ${row.title}` : '');
+            }}
           />
-          <p className="muted">{chosenOpportunity?.accountName ? `Account: ${chosenOpportunity.accountName}` : 'Choose an opportunity to attach this quotation to its account.'}</p>
+          <p className="muted">{accountName ? `Account: ${accountName}` : 'Choose an opportunity to attach this quotation to its account.'}</p>
         </section>
         <section className="crm-card">
           <h3>Quotation information</h3>
@@ -643,17 +651,17 @@ export function QuotationForm() {
           <h3>Products or services</h3>
           {lines.map((line, index) => (
             <div className="crm-grid g4" key={index}>
-              <OptionSelect
+              <ProductSelect
                 label="Product"
-                placeholder="Search and select a catalogue product"
                 value={line.productId}
-                selectedLabel={products.find((product) => product.id === line.productId)?.name ?? ''}
-                options={products.map((product) => ({ id: product.id, label: product.name }))}
-                status={listStatus}
-                emptyText="No active products are available."
-                errorText="Products could not be loaded."
-                onSelect={(productId) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, productId, rate: products.find((product) => product.id === productId)?.defaultPrice ?? item.rate } : item))}
-                onClear={() => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, productId: '' } : item))}
+                initialLabel={line.productLabel}
+                onChange={(productId) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, productId, productLabel: productId ? item.productLabel : '' } : item))}
+                onPicked={(product) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? {
+                  ...item,
+                  productId: product?.id ?? item.productId,
+                  productLabel: product ? (product.code ? `${product.code} · ${product.name}` : product.name) : item.productLabel,
+                  rate: product?.defaultPrice ?? item.rate
+                } : item))}
               />
               <label className="crm-field">Quantity<input value={line.quantity} placeholder="e.g. 1" onChange={(event) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, quantity: event.target.value } : item))} /></label>
               <label className="crm-field">Rate<input value={line.rate} placeholder="Price for one unit" onChange={(event) => setLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, rate: event.target.value } : item))} /></label>
@@ -661,7 +669,6 @@ export function QuotationForm() {
             </div>
           ))}
           <button className="btn btn-outline" type="button" onClick={() => setLines((current) => [...current, { productId: '', quantity: '1', rate: '', discountPct: '0' }])}>Add line</button>
-          {products.length === 0 ? <p>Add a product in Product Catalogue before a quotation can be saved.</p> : null}
         </section>
         <section className="crm-card">
           <h3>Pricing and taxes</h3>

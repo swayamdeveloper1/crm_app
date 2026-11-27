@@ -1,6 +1,15 @@
 import { Router } from 'express';
 import { authenticate, authorize } from '../../middleware/authMiddleware';
 import {
+  catalog as reportCatalog,
+  exportReport,
+  run as runBuilderReport,
+  savedCreate,
+  savedIndex,
+  savedRemove,
+  savedUpdate
+} from '../reports/reportBuilder.controller';
+import {
   activities, assignees, complaint, complaintAccounts, complaintLinks, complaints, complaintStatus, convertHandler, createActivityHandler, createComplaintHandler, reassignComplaintHandler,
   createOpportunityHandler, createProductHandler, createQuotationHandler, createTaskHandler, decisionHandler, discount, masterCreate, masterUpdate, updateProductHandler,
   acknowledgeHandler, masters, notificationStream, notificationSummaryHandler, notifications, opportunity, opportunities, pdfHandler, products, quotation, quotations, readNotification, snoozeHandler,
@@ -75,3 +84,10 @@ notificationRoutes.post('/:id/acknowledge', authenticate, authorize('notificatio
 
 export const reportRoutes = Router();
 reportRoutes.get('/summary', authenticate, authorize('reports.read'), report);
+reportRoutes.get('/builder/catalog', authenticate, authorize('reports.read'), reportCatalog);
+reportRoutes.post('/builder/run', authenticate, authorize('reports.read'), runBuilderReport);
+reportRoutes.post('/builder/export', authenticate, authorize('reports.read'), exportReport);
+reportRoutes.get('/saved', authenticate, authorize('reports.read'), savedIndex);
+reportRoutes.post('/saved', authenticate, authorize('reports.read'), savedCreate);
+reportRoutes.put('/saved/:id', authenticate, authorize('reports.read'), savedUpdate);
+reportRoutes.delete('/saved/:id', authenticate, authorize('reports.read'), savedRemove);

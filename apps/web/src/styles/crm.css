@@ -162,11 +162,28 @@ body:has(.crm) { min-height: 0; }
 .crm-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 0; }
 .crm-grid { align-items: start; }
 .combo { position: relative; }
+.combo.is-disabled { opacity: 0.72; }
+.combo.has-error .combo-control { border-color: var(--danger, #c0392b); }
 .combo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 18px; }
-.combo-list { position: absolute; z-index: 8; left: 0; right: 0; top: 64px; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-md); max-height: 220px; overflow: auto; }
-.combo-list button { width: 100%; text-align: left; border: none; background: transparent; color: var(--text); padding: 8px 10px; border-radius: 8px; display: flex; justify-content: space-between; gap: 8px; }
-.combo-list button.is-active, .combo-list button:hover { background: var(--bg-alt); }
-.combo-list span { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.combo-control { position: relative; display: flex; align-items: center; border: 1.5px solid var(--border); border-radius: 10px; background: var(--bg-alt); min-height: 40px; }
+.combo-control:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.combo-control input { border: none !important; background: transparent !important; box-shadow: none !important; outline: none !important; padding-left: 36px !important; padding-right: 36px !important; min-height: 38px; }
+.combo-search-icon { position: absolute; left: 12px; color: var(--text-muted); pointer-events: none; flex-shrink: 0; }
+.combo-clear { position: absolute; right: 8px; display: inline-grid; place-items: center; width: 24px; height: 24px; border: none; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; padding: 0; }
+.combo-clear:hover { background: var(--bg-alt); color: var(--heading); }
+.combo-list, .combo-list-portal { margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-md); max-height: 240px; overflow: auto; scrollbar-width: thin; }
+.combo-list { position: absolute; z-index: 8; left: 0; right: 0; top: 64px; }
+.combo-list-portal { z-index: 80; }
+.combo-list button, .combo-list-portal button { width: 100%; text-align: left; border: none; background: transparent; color: var(--text); padding: 8px 10px; border-radius: 8px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; cursor: pointer; }
+.combo-list button.is-active, .combo-list button:hover, .combo-list-portal button.is-active, .combo-list-portal button:hover { background: var(--bg-alt); }
+.combo-list button.is-selected, .combo-list-portal button.is-selected { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.combo-option-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.combo-option-main strong { font-size: 13px; font-weight: 700; color: var(--heading); }
+.combo-option-main em { font-style: normal; font-size: 12px; color: var(--text-muted); }
+.combo-option-hint, .combo-list span, .combo-list-portal span.combo-option-hint { color: var(--text-muted); font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+.combo-empty { padding: 10px 12px; color: var(--text-muted); font-size: 13px; }
+.combo.is-compact .crm-field { margin: 0; }
+.combo.is-compact .combo-meta { min-height: 0; }
 .crm-field input::placeholder, .crm-field textarea::placeholder { color: var(--text-muted); }
 .crm-field label { font-size: 12.5px; font-weight: 600; color: var(--heading); }
 .crm-field input, .crm-field select, .crm-field textarea { padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--bg-alt); width: 100%; color: var(--text); }
@@ -468,6 +485,28 @@ button.rp-module-head:hover { background: var(--surface); }
   .bi-kpis, .bi-ops, .bi-metrics, .bp-kpis { grid-template-columns: 1fr; }
   .bp-funnel-row { grid-template-columns: 1fr; }
   .bp-funnel-count, .bp-year-total, .bp-pipe-total, .bp-alert { text-align: left; justify-content: flex-start; justify-items: start; flex-direction: column; align-items: flex-start; }
+}
+.rh-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); width: fit-content; max-width: 100%; }
+.rh-tabs button { border: none; background: transparent; color: var(--text-muted); font-weight: 700; font-size: 13px; padding: 10px 14px; border-radius: 9px; cursor: pointer; }
+.rh-tabs button.on { background: var(--heading); color: #fff; }
+:root[data-theme='dark'] .rh-tabs button.on { background: var(--primary-light); color: #042833; }
+.rh-toolbar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: end; margin-bottom: 12px; }
+.rh-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.rh-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rh-mini { display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-alt); }
+.rh-mini .lbl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); font-weight: 700; text-transform: capitalize; }
+.rh-mini strong { font-size: 20px; color: var(--heading); }
+.rb-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; margin-bottom: 12px; }
+.rb-columns label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.rb-saved { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.rb-saved li { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.rb-saved .linkish { border: none; background: none; color: var(--heading); font-weight: 700; text-align: left; cursor: pointer; padding: 0; }
+@media (max-width: 1100px) {
+  .rh-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .rh-kpi-grid, .rb-columns { grid-template-columns: 1fr; }
+  .rh-tabs { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .crm, .crm * { animation: none !important; transition: none !important; }

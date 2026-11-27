@@ -5,8 +5,9 @@ import { collectPages } from '../../services/pages';
 import { useAuth } from '../../hooks/useAuth';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { statusLabel } from '../../components/crm/statusTone';
+import { AccountSelect, OwnerSelect } from '../../components/forms/LinkedSelects';
 import { SearchSelect } from '../../components/forms/SearchSelect';
-import { AccountChoice, ContactChoice, EMPTY_ENQUIRY, Enquiry, EnquiryMatch, OwnerChoice, ProjectChoice, Reference } from './types';
+import { ContactChoice, EMPTY_ENQUIRY, Enquiry, EnquiryMatch, OwnerChoice, ProjectChoice, Reference } from './types';
 
 type Fields = typeof EMPTY_ENQUIRY;
 
@@ -44,9 +45,6 @@ export function EnquiryForm() {
   const [sources, setSources] = useState<Reference[]>([]);
   const [categories, setCategories] = useState<Reference[]>([]);
   const [currency, setCurrency] = useState<string | null>(null);
-  const [accounts, setAccounts] = useState<AccountChoice[]>([]);
-  const [accountNote, setAccountNote] = useState('');
-  const [accountStatus, setAccountStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [contacts, setContacts] = useState<ContactChoice[]>([]);
   const [relatedStatus, setRelatedStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [projects, setProjects] = useState<ProjectChoice[]>([]);
@@ -111,21 +109,6 @@ export function EnquiryForm() {
     expectedValue: fields.expectedValue || null,
     duplicateOverrideReason: fields.duplicateOverrideReason.trim() || null
   });
-
-  const searchAccounts = (term: string) => {
-    setAccountStatus('loading');
-    const params = new URLSearchParams({ page: '1', pageSize: '20', isActive: 'true', sort: 'displayName', direction: 'asc' });
-    if (term.trim()) params.set('q', term.trim());
-    apiRequest(`/accounts?${params.toString()}`)
-      .then((res) => {
-        const rows = res.data as AccountChoice[];
-        setAccounts(rows);
-        const total = res.pagination?.total ?? rows.length;
-        setAccountNote(total > rows.length ? 'Showing the first 20 matches. Type more of the name to narrow this list.' : '');
-        setAccountStatus('ready');
-      })
-      .catch(() => { setAccounts([]); setAccountNote(''); setAccountStatus('error'); });
-  };
 
   useEffect(() => {
     if (!fields.accountId) {
@@ -270,27 +253,27 @@ export function EnquiryForm() {
       <section className="crm-card">
         <h3>Account</h3>
         <div className="crm-grid g2">
-          <SearchSelect
+          <AccountSelect
             label="Account"
-            placeholder="Search and select an account"
             value={fields.accountId}
-            selectedLabel={fields.accountLabel}
-            options={accounts.map((account) => ({ id: account.id, label: account.displayName, hint: account.accountCode }))}
-            status={accountStatus}
+            initialLabel={fields.accountLabel}
+            required
             error={errors.accountId}
-            emptyText="No accounts found"
-            note={accountNote}
-            errorText="Accounts could not be loaded."
-            onQuery={searchAccounts}
-            onSelect={(accountId) => {
-              const account = accounts.find((row) => row.id === accountId);
-              setFields((current) => ({ ...current, accountId, accountLabel: account ? `${account.accountCode} · ${account.displayName}` : current.accountLabel, contactId: '', contactLabel: '', projectId: '', projectLabel: '' }));
+            onChange={(accountId) => {
+              setFields((current) => ({
+                ...current,
+                accountId,
+                accountLabel: accountId ? current.accountLabel : '',
+                contactId: '',
+                contactLabel: '',
+                projectId: '',
+                projectLabel: ''
+              }));
             }}
-            onClear={() => setFields((current) => ({ ...current, accountId: '', accountLabel: '', contactId: '', contactLabel: '', projectId: '', projectLabel: '' }))}
           />
           <SearchSelect
             label="Contact"
-            placeholder="Select a contact"
+            placeholder="Search contacts by name"
             value={fields.contactId}
             selectedLabel={fields.contactLabel}
             options={contacts.map((contact) => ({ id: contact.id, label: contact.fullName }))}
@@ -305,7 +288,7 @@ export function EnquiryForm() {
           />
           <SearchSelect
             label="Project"
-            placeholder="Select a project"
+            placeholder="Search projects by name or code"
             value={fields.projectId}
             selectedLabel={fields.projectLabel}
             options={projects.map((project) => ({ id: project.id, label: project.name, hint: project.projectCode }))}
@@ -337,12 +320,13 @@ export function EnquiryForm() {
             <input aria-label="Reason if there is no next follow-up" placeholder="Explain why no follow-up is needed" value={fields.nextActionWaivedReason} onChange={(event) => set('nextActionWaivedReason', event.target.value)} />
           </label>
           {owners.length > 1 ? (
-            <label className="crm-field">Owner
-              <select aria-label="Owner" value={fields.ownerUserId} onChange={(event) => set('ownerUserId', event.target.value)}>
-                <option value="">Choose an owner</option>
-                {owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
-              </select>
-            </label>
+            <OwnerSelect
+              label="Owner"
+              value={fields.ownerUserId}
+              owners={owners}
+              placeholder="Search and select an owner"
+              onChange={(ownerUserId) => set('ownerUserId', ownerUserId)}
+            />
           ) : <p>Owner: {user?.name}</p>}
         </div>
       </section>

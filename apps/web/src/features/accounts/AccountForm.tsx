@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
+import { OwnerSelect } from '../../components/forms/LinkedSelects';
 import { useAuth } from '../../hooks/useAuth';
 import { BUYING_ROLES } from '../contacts/types';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
@@ -221,15 +222,16 @@ export function AccountForm() {
         <section className="crm-card">
           <h3>Ownership</h3>
           {owners.length > 1 ? (
-            <label className="crm-field">Owner
-              <select value={fields.ownerUserId} onChange={(event) => set('ownerUserId', event.target.value)}>
-                <option value="">Yourself</option>
-                {owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
-              </select>
-            </label>
+            <OwnerSelect
+              label="Owner"
+              value={fields.ownerUserId}
+              owners={owners}
+              placeholder="Search by name (leave empty for yourself)"
+              error={errors.ownerUserId}
+              onChange={(ownerUserId) => set('ownerUserId', ownerUserId)}
+            />
           ) : <p>Owner: {user?.name}</p>}
           <p className="small muted">Team: {selectedOwner?.teamName || 'The owner’s current team'}</p>
-          {errors.ownerUserId ? <p className="text-danger">{errors.ownerUserId}</p> : null}
         </section>
         <section className="crm-card">
           <h3>Additional information</h3>

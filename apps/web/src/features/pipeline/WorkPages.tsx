@@ -546,4 +546,5 @@ export function RecordActivities({ accountId, enquiryId, opportunityId }: { acco
 }
 
 export { OpportunitiesPage, OpportunityForm, OpportunityDetail, QuotationsPage, QuotationForm, QuotationDetail, TasksPage, TaskForm, TaskDetail } from './SalesScreens';
-export { ComplaintsPage, ComplaintDetail, ReportsPage } from './ServiceScreens';
+export { ComplaintsPage, ComplaintDetail } from './ServiceScreens';
+export { ReportsHub as ReportsPage } from '../reports/ReportsHub';

@@ -4,8 +4,9 @@ import { apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
 import { useAuth } from '../../hooks/useAuth';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+import { AccountSelect, OwnerSelect } from '../../components/forms/LinkedSelects';
 import { SearchSelect } from '../../components/forms/SearchSelect';
-import { AccountChoice, ContactChoice, EMPTY_PROJECT, OwnerChoice, Project, ProjectMatch } from './types';
+import { ContactChoice, EMPTY_PROJECT, OwnerChoice, Project, ProjectMatch } from './types';
 
 type Fields = typeof EMPTY_PROJECT;
 
@@ -37,9 +38,6 @@ export function ProjectForm() {
   const { user } = useAuth();
   const [fields, setFields] = useState<Fields>({ ...EMPTY_PROJECT, accountId: search.get('accountId') ?? '' });
   const [owners, setOwners] = useState<OwnerChoice[]>([]);
-  const [accounts, setAccounts] = useState<AccountChoice[]>([]);
-  const [accountNote, setAccountNote] = useState('');
-  const [accountStatus, setAccountStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [contacts, setContacts] = useState<ContactChoice[]>([]);
   const [contactStatus, setContactStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -78,21 +76,6 @@ export function ProjectForm() {
       .catch((err: unknown) => setMessage(err instanceof Error ? err.message : 'Project could not be loaded'))
       .finally(() => setLoading(false));
   }, [id]);
-
-  const searchAccounts = (term: string) => {
-    setAccountStatus('loading');
-    const params = new URLSearchParams({ page: '1', pageSize: '20', isActive: 'true', sort: 'displayName', direction: 'asc' });
-    if (term.trim()) params.set('q', term.trim());
-    apiRequest(`/accounts?${params.toString()}`)
-      .then((res) => {
-        const rows = res.data as AccountChoice[];
-        setAccounts(rows);
-        const total = res.pagination?.total ?? rows.length;
-        setAccountNote(total > rows.length ? 'Showing the first 20 matches. Type more of the name to narrow this list.' : '');
-        setAccountStatus('ready');
-      })
-      .catch(() => { setAccounts([]); setAccountNote(''); setAccountStatus('error'); });
-  };
 
   useEffect(() => {
     if (!fields.accountId) {
@@ -175,27 +158,25 @@ export function ProjectForm() {
           <div className="crm-grid g2">
             <Field label="Project name" required value={fields.name} error={errors.name} placeholder="e.g. Warehouse Expansion Phase 2" onChange={(value) => set('name', value)} />
             <Field label="Project type" value={fields.projectType} error={errors.projectType} placeholder="e.g. Commercial, Industrial, Residential" onChange={(value) => set('projectType', value)} />
-            <SearchSelect
+            <AccountSelect
               label="Account"
-              placeholder="Search and select an account"
               value={fields.accountId}
-              selectedLabel={fields.accountLabel}
-              options={accounts.map((account) => ({ id: account.id, label: account.displayName, hint: account.accountCode }))}
-              status={accountStatus}
+              initialLabel={fields.accountLabel}
+              required
               error={errors.accountId}
-              emptyText="No accounts found"
-              note={accountNote}
-              errorText="Accounts could not be loaded."
-              onQuery={searchAccounts}
-              onSelect={(accountId) => {
-                const account = accounts.find((row) => row.id === accountId);
-                setFields((current) => ({ ...current, accountId, accountLabel: account ? `${account.accountCode} · ${account.displayName}` : current.accountLabel, primaryContactId: '', contactLabel: '' }));
+              onChange={(accountId) => {
+                setFields((current) => ({
+                  ...current,
+                  accountId,
+                  accountLabel: accountId ? current.accountLabel : '',
+                  primaryContactId: '',
+                  contactLabel: ''
+                }));
               }}
-              onClear={() => setFields((current) => ({ ...current, accountId: '', accountLabel: '', primaryContactId: '', contactLabel: '' }))}
             />
             <SearchSelect
               label="Primary contact"
-              placeholder="Select a contact"
+              placeholder="Search contacts by name"
               value={fields.primaryContactId}
               selectedLabel={fields.contactLabel}
               options={contacts.map((contact) => ({ id: contact.id, label: contact.fullName, hint: contact.designation || undefined }))}
@@ -229,13 +210,14 @@ export function ProjectForm() {
           <h3>Ownership and dates</h3>
           <div className="crm-grid g2">
             {owners.length > 1 ? (
-              <label className="crm-field">Owner
-                <select value={fields.ownerUserId} onChange={(event) => set('ownerUserId', event.target.value)}>
-                  <option value="">Yourself</option>
-                  {owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
-                </select>
-                {errors.ownerUserId ? <span className="text-danger">{errors.ownerUserId}</span> : null}
-              </label>
+              <OwnerSelect
+                label="Owner"
+                value={fields.ownerUserId}
+                owners={owners}
+                placeholder="Search by name (leave empty for yourself)"
+                error={errors.ownerUserId}
+                onChange={(ownerUserId) => set('ownerUserId', ownerUserId)}
+              />
             ) : <p>Owner: {user?.name}</p>}
             <p>Status: {status}</p>
             <Field label="Start date" value={fields.startDate} error={errors.startDate} onChange={(value) => set('startDate', value)} type="date" />

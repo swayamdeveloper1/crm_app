@@ -9,6 +9,7 @@ import { DataTable } from '../../components/crm/DataTable';
 import { EmptyState, ErrorState, LoadingState, Notice } from '../../components/crm/ListingState';
 import { RowActions } from '../../components/crm/RowActions';
 import { StatusBadge } from '../../components/crm/StatusBadge';
+import { UserSelect } from '../../components/forms/LinkedSelects';
 import { Button } from '../../components/ui/Button';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
@@ -23,6 +24,7 @@ type UserRow = {
   is_active: boolean;
   team_id: string | null;
   manager_user_id: string | null;
+  manager_name?: string | null;
 };
 
 type TeamRow = { id: string; name: string };
@@ -176,7 +178,7 @@ export function UserForm() {
   const [teamId, setTeamId] = useState('');
   const [managerUserId, setManagerUserId] = useState('');
   const [teams, setTeams] = useState<TeamRow[]>([]);
-  const [managers, setManagers] = useState<UserRow[]>([]);
+  const [managerLabel, setManagerLabel] = useState('');
   const [roleOptions, setRoleOptions] = useState<RoleOption[]>([]);
   const [active, setActive] = useState(true);
   const [resetToken, setResetToken] = useState('');
@@ -187,7 +189,6 @@ export function UserForm() {
   useEffect(() => {
     apiRequest('/roles').then((res) => setRoleOptions(res.data as RoleOption[])).catch(() => setRoleOptions([]));
     collectPages<TeamRow>('/teams').then((rows) => setTeams(rows)).catch((err: unknown) => { setTeams([]); setError(err instanceof Error ? err.message : 'Teams could not be loaded'); });
-    collectPages<UserRow>('/users').then((rows) => setManagers(rows)).catch((err: unknown) => { setManagers([]); setError(err instanceof Error ? err.message : 'Users could not be loaded'); });
     if (!id) return;
     apiRequest(`/users/${id}`).then((res) => {
       const user = res.data as UserRow;
@@ -196,6 +197,7 @@ export function UserForm() {
       setRoles(user.roles);
       setTeamId(user.team_id ?? '');
       setManagerUserId(user.manager_user_id ?? '');
+      setManagerLabel(user.manager_name ?? '');
       setActive(user.is_active);
     }).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed to load user'));
   }, [id]);
@@ -284,12 +286,14 @@ export function UserForm() {
                 {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
               </select>
             </label>
-            <label className="crm-field">Manager
-              <select value={managerUserId} onChange={(event) => setManagerUserId(event.target.value)}>
-                <option value="">No manager</option>
-                {managers.filter((manager) => manager.id !== id).map((manager) => <option key={manager.id} value={manager.id}>{manager.name}</option>)}
-              </select>
-            </label>
+            <UserSelect
+              label="Manager"
+              value={managerUserId}
+              initialLabel={managerLabel}
+              excludeId={id}
+              placeholder="Search by name or email"
+              onChange={(next) => { setManagerUserId(next); if (!next) setManagerLabel(''); }}
+            />
           </div>
         </FormSection>
         <FormActions>

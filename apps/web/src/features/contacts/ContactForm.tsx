@@ -1,9 +1,9 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
-import { collectPages } from '../../services/pages';
+import { AccountSelect } from '../../components/forms/LinkedSelects';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
-import { AccountOption, BUYING_ROLES, Contact, ContactMatch, EMPTY_CONTACT } from './types';
+import { BUYING_ROLES, Contact, ContactMatch, EMPTY_CONTACT } from './types';
 
 type Fields = typeof EMPTY_CONTACT;
 
@@ -27,7 +27,7 @@ export function ContactForm() {
   const [search] = useSearchParams();
   const navigate = useNavigate();
   const [fields, setFields] = useState<Fields>({ ...EMPTY_CONTACT, accountId: search.get('accountId') ?? '' });
-  const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [accountLabel, setAccountLabel] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [matches, setMatches] = useState<ContactMatch[] | null>(null);
   const [warnings, setWarnings] = useState<ContactMatch[] | null>(null);
@@ -38,15 +38,24 @@ export function ContactForm() {
   const unsaved = useUnsavedChanges();
 
   useEffect(() => {
-    collectPages<AccountOption>('/accounts?isActive=true&sort=displayName&direction=asc')
-      .then((rows) => setAccounts(rows))
-      .catch((err: unknown) => { setAccounts([]); setMessage(err instanceof Error ? err.message : 'Accounts could not be loaded'); });
-  }, []);
+    const preset = search.get('accountId');
+    if (!preset || id) return;
+    apiRequest(`/accounts/${preset}`)
+      .then((res) => {
+        const account = res.data as { accountCode?: string; displayName: string };
+        setAccountLabel(account.accountCode ? `${account.accountCode} · ${account.displayName}` : account.displayName);
+      })
+      .catch(() => undefined);
+  }, [id, search]);
 
   useEffect(() => {
     if (!id) return;
     apiRequest(`/contacts/${id}`)
-      .then((res) => setFields(fromContact(res.data as Contact)))
+      .then((res) => {
+        const contact = res.data as Contact;
+        setFields(fromContact(contact));
+        setAccountLabel(contact.accountCode ? `${contact.accountCode} · ${contact.accountName}` : contact.accountName);
+      })
       .catch((err: unknown) => setMessage(err instanceof Error ? err.message : 'Contact could not be loaded'))
       .finally(() => setLoading(false));
   }, [id]);
@@ -104,7 +113,6 @@ export function ContactForm() {
   };
 
   if (loading) return <div className="crm-card crm-skel" aria-busy="true" />;
-  const knownAccount = accounts.some((account) => account.id === fields.accountId);
 
   return (
     <>
@@ -116,14 +124,14 @@ export function ContactForm() {
           <h3>Contact details</h3>
           <div className="crm-grid g2">
             <Field label="Full name" required value={fields.fullName} error={errors.fullName} placeholder="Enter the contact person's full name" onChange={(value) => set('fullName', value)} />
-            <label className="crm-field"><span>Account<abbr className="req" title="Required">*</abbr></span>
-              <select value={fields.accountId} onChange={(event) => set('accountId', event.target.value)} aria-invalid={Boolean(errors.accountId)}>
-                <option value="">Select an account</option>
-                {!knownAccount && fields.accountId ? <option value={fields.accountId}>Current account</option> : null}
-                {accounts.map((account) => <option key={account.id} value={account.id}>{account.accountCode} · {account.displayName}</option>)}
-              </select>
-              {errors.accountId ? <span className="text-danger">{errors.accountId}</span> : null}
-            </label>
+            <AccountSelect
+              label="Account"
+              value={fields.accountId}
+              initialLabel={accountLabel}
+              required
+              error={errors.accountId}
+              onChange={(accountId) => set('accountId', accountId)}
+            />
             <Field label="Designation" value={fields.designation} error={errors.designation} onChange={(value) => set('designation', value)} />
             <Field label="Department" value={fields.department} error={errors.department} onChange={(value) => set('department', value)} />
           </div>

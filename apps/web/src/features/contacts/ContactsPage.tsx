@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
-import { collectPages } from '../../services/pages';
+import { AccountSelect } from '../../components/forms/LinkedSelects';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
 import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
@@ -24,22 +24,14 @@ export function ContactsPage() {
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState('createdAt');
   const [direction, setDirection] = useState<'asc' | 'desc'>('desc');
-  const [accounts, setAccounts] = useState<{ id: string; displayName: string }[]>([]);
   const [result, setResult] = useState<Page | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [noticeTone, setNoticeTone] = useState<'ok' | 'bad'>('ok');
-  const [accountError, setAccountError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState<Contact | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    collectPages<{ id: string; displayName: string }>('/accounts?sort=displayName&direction=asc')
-      .then((rows) => { setAccounts(rows); setAccountError(''); })
-      .catch((err: unknown) => { setAccounts([]); setAccountError(err instanceof Error ? err.message : 'Accounts could not be loaded'); });
-  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: '20', sort, direction });
@@ -115,11 +107,12 @@ export function ContactsPage() {
           <input name="q" aria-label="Search contacts" placeholder="Search by name, email, or phone" defaultValue={q} />
         </label>
         <button className="btn btn-outline" type="submit">Search</button>
-        <select aria-label="Account" value={accountId} onChange={(event) => { setPage(1); setAccountId(event.target.value); }}>
-          <option value="">All accounts</option>
-          {accounts.map((account) => <option key={account.id} value={account.id}>{account.displayName}</option>)}
-        </select>
-        {accountError ? <p className="small text-danger" role="alert">{accountError}</p> : null}
+        <AccountSelect
+          label="Account"
+          value={accountId}
+          compact
+          onChange={(next) => { setPage(1); setAccountId(next); }}
+        />
         <select aria-label="Buying role" value={role} onChange={(event) => { setPage(1); setRole(event.target.value); }}>
           <option value="">All roles</option>
           {BUYING_ROLES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}

@@ -336,7 +336,8 @@ type Report = {
   };
 };
 
-export function ReportsPage() {
+/** Legacy multi-table summary kept for coverage while the Report Builder and Analysis Dashboard roll out. */
+export function ClassicSummary() {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -352,15 +353,14 @@ export function ReportsPage() {
     apiRequest(`/reports/summary?${params.toString()}`).then((res) => setReport(res.data as Report)).catch((err: unknown) => setError(messageOf(err)));
   };
   useEffect(() => { load(); }, [attempt]);
-  if (error) return <><p className="crumbs">Insights</p><div className="crm-head"><div><h1>Reports</h1><p>Counts come from records you are allowed to see.</p></div></div><ErrorState message={error} onRetry={() => { setError(''); setReport(null); setAttempt((current) => current + 1); }} /></>;
-  if (!report) return <><p className="crumbs">Insights</p><h1>Reports</h1><div className="crm-card crm-skel" aria-busy="true" /></>;
+  if (error) return <ErrorState message={error} onRetry={() => { setError(''); setReport(null); setAttempt((current) => current + 1); }} />;
+  if (!report) return <div className="crm-card crm-skel" aria-busy="true" />;
   const sales = report.sales;
   const currency = sales?.currencyCode ?? null;
   const enquiries = (sales?.enquiries ?? []).filter((row) => !status || row.status === status);
   return (
-    <>
-      <p className="crumbs">Insights</p>
-      <div className="crm-head"><div><h1>Reports</h1><p>Counts come from records you are allowed to see.</p></div></div>
+    <div className="rh-classic">
+      <p className="small muted" style={{ marginBottom: 12 }}>The classic summary shows the previous multi-table layout. Prefer the Report Builder or Analysis Dashboard for day-to-day use.</p>
       {!sales && !report.service && !report.work ? <div className="crm-card empty"><p>No report is available for this role.</p></div> : null}
       {report.work ? (
         <div className="crm-grid g2">
@@ -468,7 +468,7 @@ export function ReportsPage() {
           <h4>By team</h4><CountTable rows={report.service.teams ?? []} labelKey="team" />
         </section>
       ) : null}
-    </>
+    </div>
   );
 }
 
