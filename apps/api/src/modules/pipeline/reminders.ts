@@ -8,15 +8,6 @@ const LOCK = 84215045;
 
 type DueRow = { id: string; user_id: string; title: string; due_at: Date; account_name: string | null; project_name: string | null; epoch: string };
 
-export function snoozeUntil(choice: '10m' | '30m' | '1h' | 'tomorrow', now: Date, timeZone: string): Date {
-  if (choice === '10m') return new Date(now.getTime() + 10 * 60 * 1000);
-  if (choice === '30m') return new Date(now.getTime() + 30 * 60 * 1000);
-  if (choice === '1h') return new Date(now.getTime() + 60 * 60 * 1000);
-  const local = zonedParts(now, timeZone);
-  const next = addDays(local.year, local.month, local.day, 1);
-  return zonedTimeToUtc(next.year, next.month, next.day, 9, 0, timeZone);
-}
-
 export async function dispatchDueReminders(): Promise<void> {
   const client = await getClient();
   const recipients = new Set<string>();
@@ -263,32 +254,4 @@ async function writeFollowUp(client: PoolClient, recipients: Set<string>, row: D
 
 function detail(account: string | null, project: string | null, title: string): string {
   return [account, project, title].filter((part) => part && part.trim()).join(' · ');
-}
-
-function zonedParts(date: Date, timeZone: string): { year: number; month: number; day: number } {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
-  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value);
-  return { year: read('year'), month: read('month'), day: read('day') };
-}
-
-function addDays(year: number, month: number, day: number, days: number): { year: number; month: number; day: number } {
-  const date = new Date(Date.UTC(year, month - 1, day + days));
-  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
-}
-
-function zonedTimeToUtc(year: number, month: number, day: number, hour: number, minute: number, timeZone: string): Date {
-  const utcGuess = Date.UTC(year, month - 1, day, hour, minute);
-  const offset = zoneOffset(new Date(utcGuess), timeZone);
-  const corrected = utcGuess - offset;
-  const second = zoneOffset(new Date(corrected), timeZone);
-  return new Date(utcGuess - second);
-}
-
-function zoneOffset(date: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
-  }).formatToParts(date);
-  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value);
-  const asUtc = Date.UTC(read('year'), read('month') - 1, read('day'), read('hour'), read('minute'), read('second'));
-  return asUtc - date.getTime();
 }

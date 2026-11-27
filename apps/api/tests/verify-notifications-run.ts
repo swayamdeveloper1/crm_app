@@ -9,7 +9,6 @@ import { pool } from '../src/config/database';
 import { resetMemoryRateLimitStore } from '../src/middleware/rateLimit';
 import { dispatchDueReminders } from '../src/modules/pipeline/pipeline.service';
 import { closeUserStreams, publishNotification, subscribe } from '../src/modules/pipeline/notificationHub';
-import { snoozeUntil } from '../src/modules/pipeline/reminders';
 const ids = { accounts: [] as string[], enquiries: [] as string[], tasks: [] as string[], opportunities: [] as string[], quotations: [] as string[] };
 const results: string[] = [];
 
@@ -47,33 +46,6 @@ function check(name: string, fn: () => void) {
 async function checkAsync(name: string, fn: () => Promise<void>) {
   try { await fn(); pass(name); } catch (error) { fail(name, error); }
 }
-
-check('10m snooze offset', () => {
-  const now = new Date('2026-06-15T08:00:00.000Z');
-  assert.equal(snoozeUntil('10m', now, 'Asia/Dubai').toISOString(), '2026-06-15T08:10:00.000Z');
-});
-check('30m snooze offset', () => {
-  const now = new Date('2026-06-15T08:00:00.000Z');
-  assert.equal(snoozeUntil('30m', now, 'Asia/Dubai').toISOString(), '2026-06-15T08:30:00.000Z');
-});
-check('1h snooze offset', () => {
-  const now = new Date('2026-06-15T08:00:00.000Z');
-  assert.equal(snoozeUntil('1h', now, 'Asia/Dubai').toISOString(), '2026-06-15T09:00:00.000Z');
-});
-check('tomorrow before Dubai midnight', () => {
-  assert.equal(snoozeUntil('tomorrow', new Date('2026-11-19T19:59:00.000Z'), 'Asia/Dubai').toISOString(), '2026-11-20T05:00:00.000Z');
-});
-check('tomorrow after Dubai midnight', () => {
-  assert.equal(snoozeUntil('tomorrow', new Date('2026-11-19T20:01:00.000Z'), 'Asia/Dubai').toISOString(), '2026-11-21T05:00:00.000Z');
-});
-check('Dubai summer and winter stay at 09:00 plus four', () => {
-  assert.equal(snoozeUntil('tomorrow', new Date('2026-07-15T20:30:00.000Z'), 'Asia/Dubai').toISOString(), '2026-07-17T05:00:00.000Z');
-  assert.equal(snoozeUntil('tomorrow', new Date('2026-01-15T20:30:00.000Z'), 'Asia/Dubai').toISOString(), '2026-01-17T05:00:00.000Z');
-});
-check('US daylight boundary uses the next local morning', () => {
-  assert.equal(snoozeUntil('tomorrow', new Date('2026-03-07T17:00:00.000Z'), 'America/New_York').toISOString(), '2026-03-08T13:00:00.000Z');
-  assert.equal(snoozeUntil('tomorrow', new Date('2026-01-15T17:00:00.000Z'), 'America/New_York').toISOString(), '2026-01-16T14:00:00.000Z');
-});
 
 async function main() {
 const accounts = (JSON.parse(fs.readFileSync(path.resolve(__dirname, '../.dev-credentials.json'), 'utf8')) as { accounts: Login[] }).accounts;
@@ -133,44 +105,15 @@ try {
   });
 
   const reminderId = overdue.rows[0].id;
-  for (const choice of ['10m', '30m', '1h', 'tomorrow'] as const) {
-    const before = Date.now();
-    const response = await request(port, 'POST', `/api/notifications/${reminderId}/snooze`, { until: choice }, executive);
-    const stored = await pool.query<{ snooze_until: Date; reminder_status: string }>(`SELECT snooze_until, reminder_status FROM notifications WHERE id = $1`, [reminderId]);
-    const expected = snoozeUntil(choice, new Date(before), 'Asia/Dubai').getTime();
-    const actual = new Date(stored.rows[0].snooze_until).getTime();
-    check(`snooze ${choice} persists near the calculated time`, () => {
-      assert.equal(response.status, 200, response.json.message);
-      assert.equal(stored.rows[0].reminder_status, 'SNOOZED');
-      assert.ok(Math.abs(actual - expected) < 5000, `${actual} vs ${expected}`);
-    });
-    const hidden = await request(port, 'GET', '/api/notifications/summary', undefined, executive);
-    check(`snoozed ${choice} stays hidden`, () => {
-      assert.equal(hidden.json.data.reminders.some((row: { id: string }) => row.id === reminderId), false);
-    });
-  }
-  await pool.query(`UPDATE notifications SET snooze_until = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE id = $1`, [reminderId]);
-  const eligible = await request(port, 'GET', '/api/notifications/summary', undefined, executive);
-  check('expired snooze becomes eligible', () => {
-    assert.equal(eligible.json.data.reminders.some((row: { id: string }) => row.id === reminderId), true);
-  });
-  const unreadBefore = eligible.json.data.unread as number;
-  const acked = await request(port, 'POST', `/api/notifications/${reminderId}/acknowledge`, {}, executive);
-  const afterAck = await request(port, 'GET', '/api/notifications/summary', undefined, executive);
-  check('acknowledge hides the popup and keeps it unread', () => {
-    assert.equal(acked.status, 200);
-    assert.equal(afterAck.json.data.reminders.some((row: { id: string }) => row.id === reminderId), false);
-    assert.equal(afterAck.json.data.unread, unreadBefore);
-  });
+  const beforeSummary = await request(port, 'GET', '/api/notifications/summary', undefined, executive);
+  const unreadBefore = beforeSummary.json.data.unread as number;
   const read = await request(port, 'POST', `/api/notifications/${reminderId}/read`, {}, executive);
   const afterRead = await request(port, 'GET', '/api/notifications/summary', undefined, executive);
   check('mark read lowers the unread count', () => {
     assert.equal(read.status, 200);
     assert.equal(afterRead.json.data.unread, unreadBefore - 1);
   });
-  await checkAsync('another user cannot snooze or acknowledge', async () => {
-    assert.equal((await request(port, 'POST', `/api/notifications/${reminderId}/snooze`, { until: '10m' }, manager)).status, 404);
-    assert.equal((await request(port, 'POST', `/api/notifications/${reminderId}/acknowledge`, {}, service)).status, 404);
+  await checkAsync('list notifications succeeds for owner', async () => {
     assert.equal((await request(port, 'GET', '/api/notifications?page=1&pageSize=1', undefined, executive)).status, 200);
   });
 

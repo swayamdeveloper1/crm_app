@@ -39,7 +39,7 @@ export async function listNotifications(userId: string, page = 1, pageSize = 20)
   const safePage = Math.max(Math.trunc(page), 1);
   const offset = (safePage - 1) * limit;
   const result = await query(
-    `SELECT id, kind, title, body, entity_type, entity_id, read_at, created_at, due_at, snooze_until, reminder_status
+    `SELECT id, kind, title, body, entity_type, entity_id, read_at, created_at, due_at, reminder_status
      FROM notifications WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
     [userId, limit, offset]
   );
@@ -49,37 +49,8 @@ export async function listNotifications(userId: string, page = 1, pageSize = 20)
 
 export async function notificationSummary(userId: string) {
   const unread = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL`, [userId]);
-  const reminders = await query(
-    `SELECT id, kind, title, body, entity_type, entity_id, due_at, created_at
-     FROM notifications
-     WHERE user_id = $1 AND read_at IS NULL AND acknowledged_at IS NULL
-       AND reminder_status IN ('PENDING', 'SNOOZED')
-       AND (snooze_until IS NULL OR snooze_until <= CURRENT_TIMESTAMP)
-     ORDER BY due_at NULLS LAST, created_at
-     LIMIT 10`,
-    [userId]
-  );
   const zone = await query<{ timezone: string }>(`SELECT timezone FROM organization_profile LIMIT 1`);
-  return { unread: unread.rows[0]?.n ?? 0, timezone: zone.rows[0]?.timezone || 'UTC', reminders: reminders.rows };
-}
-
-export async function snoozeNotification(id: string, userId: string, until: Date): Promise<boolean> {
-  const result = await query(
-    `UPDATE notifications
-     SET snooze_until = $3, reminder_status = 'SNOOZED', acknowledged_at = NULL
-     WHERE id = $1 AND user_id = $2 AND read_at IS NULL AND reminder_status IN ('PENDING', 'SNOOZED')`,
-    [id, userId, until.toISOString()]
-  );
-  return result.rowCount === 1;
-}
-
-export async function acknowledgeNotification(id: string, userId: string): Promise<boolean> {
-  const result = await query(
-    `UPDATE notifications SET acknowledged_at = CURRENT_TIMESTAMP
-     WHERE id = $1 AND user_id = $2 AND acknowledged_at IS NULL`,
-    [id, userId]
-  );
-  return result.rowCount === 1;
+  return { unread: unread.rows[0]?.n ?? 0, timezone: zone.rows[0]?.timezone || 'UTC' };
 }
 
 export async function markNotificationRead(id: string, userId: string): Promise<boolean> {

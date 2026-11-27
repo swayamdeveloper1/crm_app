@@ -13,11 +13,10 @@ type Notice = {
   entity_type?: string | null;
   entity_id?: string | null;
   read_at?: string | null;
-  due_at?: string | null;
   created_at?: string;
 };
 
-type Summary = { unread: number; timezone: string; reminders: Notice[] };
+type Summary = { unread: number; timezone: string };
 
 const PATHS: Record<string, string> = {
   task: '/dashboard/tasks/',
@@ -47,7 +46,6 @@ export function NotificationCenter() {
   const [items, setItems] = useState<Notice[] | null>(null);
   const [error, setError] = useState('');
   const [live, setLive] = useState(false);
-  const [popupIndex, setPopupIndex] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -127,8 +125,6 @@ export function NotificationCenter() {
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const reminders = summary?.reminders ?? [];
-  const current = reminders[Math.min(popupIndex, Math.max(reminders.length - 1, 0))];
   const timezone = summary?.timezone || 'UTC';
 
   const mark = async (id: string) => {
@@ -137,18 +133,6 @@ export function NotificationCenter() {
   };
   const markAll = async () => {
     await apiRequest('/notifications/read-all', { method: 'POST' });
-    await load();
-  };
-  const snooze = async (id: string, until: string) => {
-    await apiRequest(`/notifications/${id}/snooze`, { method: 'POST', body: JSON.stringify({ until }) });
-    setPopupIndex(0);
-    await load();
-  };
-  const openRecord = async (notice: Notice) => {
-    await apiRequest(`/notifications/${notice.id}/acknowledge`, { method: 'POST' });
-    const path = recordPath(notice.entity_type, notice.entity_id);
-    setOpen(false);
-    if (path) navigate(path);
     await load();
   };
 
@@ -183,21 +167,6 @@ export function NotificationCenter() {
             );
           })}
           <Link className="note-all" to="/dashboard/notifications" onClick={() => setOpen(false)}>View all notifications</Link>
-        </div>
-      ) : null}
-      {current ? (
-        <div className="note-pop" role="status">
-          <p className="note-kicker">Reminder {reminders.length > 1 ? `${Math.min(popupIndex, reminders.length - 1) + 1} of ${reminders.length}` : ''}</p>
-          <h2>{current.title}</h2>
-          <p>{current.body}</p>
-          {current.due_at ? <p className="note-time">Due {when(current.due_at, timezone)}</p> : null}
-          <div className="note-actions">
-            <button className="btn btn-primary" type="button" onClick={() => openRecord(current)}>Open record</button>
-            <button className="btn btn-outline" type="button" onClick={() => snooze(current.id, '10m')}>10 minutes</button>
-            <button className="btn btn-outline" type="button" onClick={() => snooze(current.id, '30m')}>30 minutes</button>
-            <button className="btn btn-outline" type="button" onClick={() => snooze(current.id, '1h')}>1 hour</button>
-            <button className="btn btn-outline" type="button" onClick={() => snooze(current.id, 'tomorrow')}>Tomorrow</button>
-          </div>
         </div>
       ) : null}
     </div>

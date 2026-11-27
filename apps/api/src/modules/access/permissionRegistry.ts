@@ -49,7 +49,7 @@ export const PERMISSION_REGISTRY: PermissionDefinition[] = [
   item('complaints.write', 'complaints', 'Complaints', 'Create and edit', COMPLAINT, 'Linked means the account owner.'),
   item('complaints.close', 'complaints', 'Complaints', 'Close', COMPLAINT, 'Close is the existing administrator confirmation, not a separate delete.'),
   item('reports.read', 'reports', 'Reports', 'View', REPORT, 'There is no separate export action. Report rows use this scope.'),
-  item('notifications.read', 'notifications', 'Notifications', 'View own', SELF, 'A user sees only their own notifications, including acknowledgement and snooze.'),
+  item('notifications.read', 'notifications', 'Notifications', 'View own', SELF, 'A user sees only their own notifications.'),
   item('products.read', 'products', 'Product catalogue', 'View', ORG, 'The catalogue is organization-wide. Team, own, assigned, and linked scopes are not applied.'),
   item('products.write', 'products', 'Product catalogue', 'Create and edit', ORG, 'The catalogue is organization-wide.'),
   item('product_interest.read', 'product_interest', 'Product interest', 'View', OWNER, 'Linked and assigned scopes are not enforced for product interest.'),

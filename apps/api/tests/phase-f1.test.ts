@@ -197,9 +197,6 @@ test('task pages, timelines, and reminder reassignment stay scoped', { skip: fs.
       [reminder.json.data.id, users.get('SALES_EXECUTIVE')]
     );
     assert.equal(original.rows[0].reminder_status, 'PENDING');
-    const snoozed = await request(port, 'POST', `/api/notifications/${original.rows[0].id}/snooze`, { until: '1h' }, executive);
-    assert.equal(snoozed.status, 200, snoozed.json.message);
-    assert.equal((await pool.query<{ reminder_status: string }>(`SELECT reminder_status FROM notifications WHERE id = $1`, [original.rows[0].id])).rows[0].reminder_status, 'SNOOZED');
     const moved = await request(port, 'PUT', `/api/tasks/${reminder.json.data.id}`, {
       accountId: own.json.data.id, title: `Remind ${stamp}`, priorityId: priority, dueAt: new Date(Date.now() - 86400000).toISOString(), assigneeUserId: users.get('SALES_MANAGER')
     }, admin);

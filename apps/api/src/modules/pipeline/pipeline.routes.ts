@@ -12,7 +12,7 @@ import {
 import {
   activities, assignees, complaint, complaintAccounts, complaintLinks, complaints, complaintStatus, convertHandler, createActivityHandler, createComplaintHandler, reassignComplaintHandler,
   createOpportunityHandler, createProductHandler, createQuotationHandler, createTaskHandler, decisionHandler, discount, masterCreate, masterUpdate, updateProductHandler,
-  acknowledgeHandler, masters, notificationStream, notificationSummaryHandler, notifications, opportunity, opportunities, pdfHandler, products, quotation, quotations, readNotification, snoozeHandler,
+  masters, notificationStream, notificationSummaryHandler, notifications, opportunity, opportunities, pdfHandler, products, quotation, quotations, readNotification,
   readNotifications, report, responseHandler, reviseHandler, saveDiscount, saveTemplate, sendHandler, stageHandler, submitHandler, task, taskStatus, tasks, templates,
   updateOpportunityHandler, updateQuotationHandler, updateTaskHandler
 } from './pipeline.controller';
@@ -79,8 +79,6 @@ notificationRoutes.get('/summary', authenticate, authorize('notifications.read')
 notificationRoutes.get('/', authenticate, authorize('notifications.read'), notifications);
 notificationRoutes.post('/read-all', authenticate, authorize('notifications.read'), readNotifications);
 notificationRoutes.post('/:id/read', authenticate, authorize('notifications.read'), readNotification);
-notificationRoutes.post('/:id/snooze', authenticate, authorize('notifications.read'), snoozeHandler);
-notificationRoutes.post('/:id/acknowledge', authenticate, authorize('notifications.read'), acknowledgeHandler);
 
 export const reportRoutes = Router();
 reportRoutes.get('/summary', authenticate, authorize('reports.read'), report);

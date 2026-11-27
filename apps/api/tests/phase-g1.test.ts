@@ -130,7 +130,6 @@ test('conversion follow-up transfer, unchanged customer status, and paged lists'
     await dispatchDueReminders();
     const taskReminder = await pool.query<{ id: string }>(`SELECT id FROM notifications WHERE entity_id = $1 AND kind = 'task.overdue' AND reminder_status = 'PENDING'`, [openTask.rows[0].id]);
     assert.equal(taskReminder.rowCount, 1);
-    assert.equal((await request(port, 'POST', `/api/notifications/${taskReminder.rows[0].id}/snooze`, { until: '1h' }, executive)).status, 200);
     for (const status of ['CONTACTED', 'QUALIFIED']) assert.equal((await request(port, 'PATCH', `/api/enquiries/${openEnquiry.json.data.id}/status`, { status }, executive)).status, 200);
     const transferred = await request(port, 'POST', `/api/opportunities/from-enquiry/${openEnquiry.json.data.id}`, {}, executive);
     assert.equal(transferred.status, 201, transferred.json.message);
@@ -143,8 +142,8 @@ test('conversion follow-up transfer, unchanged customer status, and paged lists'
     assert.equal(new Date(moved.rows[0].due_at).toISOString(), new Date(openTask.rows[0].due_at).toISOString());
     assert.equal(moved.rows[0].status, 'OPEN');
     assert.equal((await pool.query(`SELECT id FROM tasks WHERE opportunity_id = $1 AND status IN ('OPEN','IN_PROGRESS')`, [transferred.json.data.id])).rowCount, 1);
-    const snoozed = await pool.query<{ reminder_status: string }>(`SELECT reminder_status FROM notifications WHERE id = $1`, [taskReminder.rows[0].id]);
-    assert.equal(snoozed.rows[0].reminder_status, 'SNOOZED');
+    const pending = await pool.query<{ reminder_status: string }>(`SELECT reminder_status FROM notifications WHERE id = $1`, [taskReminder.rows[0].id]);
+    assert.equal(pending.rows[0].reminder_status, 'PENDING');
     assert.equal((await pool.query(`SELECT id FROM notifications WHERE entity_type = 'enquiry' AND entity_id = $1 AND reminder_status IN ('PENDING','SNOOZED')`, [openEnquiry.json.data.id])).rowCount, 0);
     await dispatchDueReminders();
     assert.equal((await pool.query(`SELECT id FROM notifications WHERE entity_id = $1 AND reminder_status IN ('PENDING','SNOOZED')`, [openTask.rows[0].id])).rowCount, 1);
@@ -173,7 +172,6 @@ test('conversion follow-up transfer, unchanged customer status, and paged lists'
     await dispatchDueReminders();
     const enquiryReminder = await pool.query<{ id: string }>(`SELECT id FROM notifications WHERE entity_id = $1 AND kind = 'enquiry.overdue' AND reminder_status = 'PENDING'`, [historyEnquiry.json.data.id]);
     assert.equal(enquiryReminder.rowCount, 1);
-    assert.equal((await request(port, 'POST', `/api/notifications/${enquiryReminder.rows[0].id}/snooze`, { until: '1h' }, executive)).status, 200);
     for (const status of ['CONTACTED', 'QUALIFIED']) assert.equal((await request(port, 'PATCH', `/api/enquiries/${historyEnquiry.json.data.id}/status`, { status }, executive)).status, 200);
     const replaced = await request(port, 'POST', `/api/opportunities/from-enquiry/${historyEnquiry.json.data.id}`, {}, executive);
     assert.equal(replaced.status, 201, replaced.json.message);

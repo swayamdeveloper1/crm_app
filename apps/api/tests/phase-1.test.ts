@@ -133,7 +133,6 @@ test('phase 1 account 360, follow-up cleanup, quotation acceptance, and catalogu
     await dispatchDueReminders();
     const reminder = await pool.query<{ id: string }>(`SELECT id FROM notifications WHERE entity_id = $1 AND reminder_status = 'PENDING' LIMIT 1`, [firstTask.rows[0].id]);
     assert.equal(reminder.rowCount, 1);
-    assert.equal((await request(port, 'POST', `/api/notifications/${reminder.rows[0].id}/snooze`, { until: '1h' }, executive)).status, 200);
     for (const status of ['CONTACTED', 'QUALIFIED']) assert.equal((await request(port, 'PATCH', `/api/enquiries/${enquiry.json.data.id}/status`, { status }, executive)).status, 200);
     const converted = await request(port, 'POST', `/api/opportunities/from-enquiry/${enquiry.json.data.id}`, {}, executive);
     assert.equal(converted.status, 201, converted.json.message);
@@ -147,7 +146,7 @@ test('phase 1 account 360, follow-up cleanup, quotation acceptance, and catalogu
     assert.equal((await request(port, 'POST', '/api/opportunities', {
       accountId: account.json.data.id, enquiryId: enquiry.json.data.id, title: `P1 repeat ${stamp}`, probability: 10, expectedCloseDate: '2026-12-20', nextActionWaivedReason: 'Already converted and should stay that way'
     }, executive)).status, 409);
-    assert.equal((await pool.query<{ reminder_status: string }>(`SELECT reminder_status FROM notifications WHERE id = $1`, [reminder.rows[0].id])).rows[0].reminder_status, 'SNOOZED');
+    assert.equal((await pool.query<{ reminder_status: string }>(`SELECT reminder_status FROM notifications WHERE id = $1`, [reminder.rows[0].id])).rows[0].reminder_status, 'PENDING');
 
     const lists = await request(port, 'GET', '/api/masters/lists', undefined, admin);
     const priority = lists.json.data.task_priorities[0].id as string;

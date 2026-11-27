@@ -9,7 +9,6 @@ import app from '../src/app';
 import { pool } from '../src/config/database';
 import { resetMemoryRateLimitStore } from '../src/middleware/rateLimit';
 import { dispatchDueReminders } from '../src/modules/pipeline/pipeline.service';
-import { snoozeUntil } from '../src/modules/pipeline/reminders';
 const ids = { accounts: [] as string[], enquiries: [] as string[], tasks: [] as string[], opportunities: [] as string[], quotations: [] as string[], products: [] as string[] };
 
 test.after(async () => {
@@ -59,12 +58,6 @@ function request(port: number, method: string, urlPath: string, body?: unknown, 
     req.end();
   });
 }
-
-test('snooze tomorrow uses the organization timezone boundary', () => {
-  const until = snoozeUntil('tomorrow', new Date('2026-11-19T20:30:00.000Z'), 'Asia/Dubai');
-  assert.equal(until.toISOString(), '2026-11-21T05:00:00.000Z');
-  assert.equal(snoozeUntil('10m', new Date('2026-11-19T20:30:00.000Z'), 'Asia/Dubai').toISOString(), '2026-11-19T20:40:00.000Z');
-});
 
 test('notifications stay with the recipient and reminders do not duplicate', { skip: fs.existsSync(path.resolve(__dirname, '../.dev-credentials.json')) ? false : 'local development credentials are not present' }, async () => {
   assert.equal((await pool.query<{ name: string }>('SELECT current_database() AS name')).rows[0].name, 'crm_accept_phase1');
@@ -131,17 +124,8 @@ test('notifications stay with the recipient and reminders do not duplicate', { s
     const summary = await request(port, 'GET', '/api/notifications/summary', undefined, executive);
     assert.equal(summary.status, 200);
     assert.equal(typeof summary.json.data.unread, 'number');
-    assert.equal(summary.json.data.reminders.some((row: { id: string }) => row.id === overdue.rows[0].id), true);
 
-    const snoozed = await request(port, 'POST', `/api/notifications/${overdue.rows[0].id}/snooze`, { until: 'tomorrow' }, executive);
-    assert.equal(snoozed.status, 200, snoozed.json.message);
-    const stored = await pool.query<{ snooze_until: Date; reminder_status: string }>(`SELECT snooze_until, reminder_status FROM notifications WHERE id = $1`, [overdue.rows[0].id]);
-    assert.equal(stored.rows[0].reminder_status, 'SNOOZED');
-    assert.ok(stored.rows[0].snooze_until);
-    const afterRefresh = await request(port, 'GET', '/api/notifications/summary', undefined, executive);
-    assert.equal(afterRefresh.json.data.reminders.some((row: { id: string }) => row.id === overdue.rows[0].id), false);
-
-    const beforeRead = afterRefresh.json.data.unread as number;
+    const beforeRead = summary.json.data.unread as number;
     assert.equal((await request(port, 'POST', `/api/notifications/${assigned.rows[0].id}/read`, {}, executive)).status, 200);
     const afterOne = await request(port, 'GET', '/api/notifications/summary', undefined, executive);
     assert.equal(afterOne.json.data.unread, beforeRead - 1);

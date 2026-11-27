@@ -10,9 +10,8 @@ import {
   listActivities, listComplaints, listOpportunities, listProducts, listQuotations, listTasks, notificationTemplates, quotationDocument, referenceLists, updateProduct,
   respondQuotation, reviseQuotation, salesReport, saveDiscountPolicy, saveNotificationTemplate, sendQuotation, serviceReport, submitQuotation, taskActivityReport, updateDraftQuotation, updateMaster, updateOpportunity, updateTask
 } from './pipeline.service';
-import { acknowledgeNotification, listNotifications, markAllRead, markNotificationRead, notificationSummary, snoozeNotification } from './notifications.repository';
+import { listNotifications, markAllRead, markNotificationRead, notificationSummary } from './notifications.repository';
 import { subscribe } from './notificationHub';
-import { snoozeUntil } from './reminders';
 
 function actor(req: Request) { return { id: req.user!.id, teamId: req.user!.teamId }; }
 function value(result: { isValid: boolean; errors: Record<string, string>; value?: Record<string, unknown> }) {
@@ -225,23 +224,6 @@ export async function notificationStream(req: Request, res: Response, next: Next
       clearInterval(beat);
       unsubscribe();
     });
-  } catch (error) { next(error); }
-}
-export async function snoozeHandler(req: Request, res: Response, next: NextFunction) {
-  try {
-    const choice = String(req.body?.until || '');
-    if (choice !== '10m' && choice !== '30m' && choice !== '1h' && choice !== 'tomorrow') throw new AppError('Choose a snooze interval', 400);
-    const zone = await notificationSummary(req.user!.id);
-    const updated = await snoozeNotification(req.params.id, req.user!.id, snoozeUntil(choice, new Date(), zone.timezone));
-    if (!updated) throw new AppError('Notification not found', 404);
-    sendSuccess(res, { id: req.params.id, until: choice }, 'Reminder snoozed');
-  } catch (error) { next(error); }
-}
-export async function acknowledgeHandler(req: Request, res: Response, next: NextFunction) {
-  try {
-    const updated = await acknowledgeNotification(req.params.id, req.user!.id);
-    if (!updated) throw new AppError('Notification not found', 404);
-    sendSuccess(res, { id: req.params.id }, 'Reminder acknowledged');
   } catch (error) { next(error); }
 }
 export async function readNotification(req: Request, res: Response, next: NextFunction) {
