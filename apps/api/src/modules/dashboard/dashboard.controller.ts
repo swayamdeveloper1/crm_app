@@ -12,7 +12,13 @@ export async function getExecutiveController(req: Request, res: Response, next: 
     const from = typeof req.query.from === 'string' ? req.query.from : null;
     const to = typeof req.query.to === 'string' ? req.query.to : null;
     const year = typeof req.query.year === 'string' ? req.query.year : null;
-    const data = await getExecutive({ id: req.user!.id, teamId: req.user!.teamId }, req.user?.permissions ?? [], { preset, from, to, year });
+    const teamId = typeof req.query.teamId === 'string' ? req.query.teamId : null;
+    const employeeId = typeof req.query.employeeId === 'string' ? req.query.employeeId : null;
+    const data = await getExecutive(
+      { id: req.user!.id, teamId: req.user!.teamId },
+      req.user?.permissions ?? [],
+      { preset, from, to, year, teamId, employeeId }
+    );
     sendSuccess(res, data, 'Executive dashboard');
   } catch (err) {
     next(err);
