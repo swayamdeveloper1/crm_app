@@ -2,10 +2,28 @@ import { NextFunction, Request, Response } from 'express';
 import { sendSuccess } from '../../utils/response';
 import { bestScope } from '../access/accessControl';
 import { salesReport, serviceReport } from '../pipeline/pipeline.service';
-import { getExecutive } from './dashboard.executive';
+import { getExecutive, getMonthlySalesTrend } from './dashboard.executive';
 import { getStats } from './dashboard.service';
 import { getTeamPerformance } from './dashboard.teamPerformance';
 import { getExecutiveDirectory } from './executives';
+
+export async function getSalesTrendController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const month = typeof req.query.month === 'string' ? req.query.month : null;
+    const teamId = typeof req.query.teamId === 'string' ? req.query.teamId : null;
+    const employeeId = typeof req.query.employeeId === 'string' ? req.query.employeeId : null;
+    const salesExecutiveId = typeof req.query.salesExecutiveId === 'string' ? req.query.salesExecutiveId : null;
+    const accountId = typeof req.query.accountId === 'string' ? req.query.accountId : null;
+    const data = await getMonthlySalesTrend(
+      { id: req.user!.id, teamId: req.user!.teamId },
+      req.user?.permissions ?? [],
+      { month, teamId, employeeId, salesExecutiveId, accountId }
+    );
+    sendSuccess(res, data, 'Monthly sales trend');
+  } catch (err) {
+    next(err);
+  }
+}
 
 export async function getExecutivesController(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

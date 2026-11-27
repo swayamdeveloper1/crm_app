@@ -1,12 +1,13 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  BadgeDollarSign, Building2, ClipboardCheck, FileText, Inbox, MapPin, Plus, RefreshCw, Target, Trophy
+  BadgeDollarSign, Building2, ClipboardCheck, FileText, Inbox, MapPin, Plus, RefreshCw, RotateCcw, Target, Trophy
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useFetch } from '../../hooks/useFetch';
 import { CURRENCY_CONFIG, formatMoney } from '../../lib/money';
 import { can } from '../../utils/permissions';
+import { apiRequest } from '../../services/api';
 import { OwnerSelect } from '../../components/forms/LinkedSelects';
 import { recordPath } from '../crm/NotificationCenter';
 
@@ -50,6 +51,7 @@ type Business = {
   previousMonth: string;
   sales: {
     months: MonthSales[];
+    availableMonths?: string[];
     currencyCode: string | null;
     otherCurrencies: CurrencyAmount[];
     current: MonthSales;
@@ -101,6 +103,44 @@ type Executive = {
   activities: ActivityItem[] | null;
   business: Business;
 };
+
+type MonthlySalesTrendResponse = {
+  currencyCode: string | null;
+  timezone: string;
+  month: string;
+  label: string;
+  from: string;
+  to: string;
+  previousMonth: string;
+  previousLabel: string;
+  selected: MonthSales;
+  previous: MonthSales;
+  otherCurrencies: CurrencyAmount[];
+  comparison: {
+    previousPeriod: string;
+    previousValue: string;
+    deltaAmount: string;
+    changePercent: number | null;
+    direction: 'up' | 'down' | 'flat';
+    message: string;
+  };
+  availableMonths: string[];
+};
+
+const CALENDAR_MONTHS = [
+  { num: '01', label: 'January' },
+  { num: '02', label: 'February' },
+  { num: '03', label: 'March' },
+  { num: '04', label: 'April' },
+  { num: '05', label: 'May' },
+  { num: '06', label: 'June' },
+  { num: '07', label: 'July' },
+  { num: '08', label: 'August' },
+  { num: '09', label: 'September' },
+  { num: '10', label: 'October' },
+  { num: '11', label: 'November' },
+  { num: '12', label: 'December' }
+] as const;
 
 const STAGE_COLORS: Record<string, string> = {
   QUALIFICATION: '#0f4c5c',
@@ -197,7 +237,21 @@ function lastDay(period: string) {
   return `${period}-${String(day).padStart(2, '0')}`;
 }
 
-function SalesChart({ months, currency, yearFrom, yearTo }: { months: MonthSales[]; currency: string | null; yearFrom: string; yearTo: string }) {
+function SalesChart({
+  months,
+  currency,
+  yearFrom,
+  yearTo,
+  previousBaseline,
+  singleMonth = false
+}: {
+  months: MonthSales[];
+  currency: string | null;
+  yearFrom: string;
+  yearTo: string;
+  previousBaseline?: number | null;
+  singleMonth?: boolean;
+}) {
   const navigate = useNavigate();
   const [hover, setHover] = useState<number | null>(null);
   const width = 960;
@@ -214,7 +268,11 @@ function SalesChart({ months, currency, yearFrom, yearTo }: { months: MonthSales
   const active = hover == null ? null : months[hover];
   return (
     <div className="bp-chart">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Monthly sales booked from April to March">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={singleMonth && months[0] ? `Sales booked for ${monthName(months[0].period)}` : 'Monthly sales booked from April to March'}
+      >
         {ticks.map((tick) => (
           <g key={tick}>
             <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} className="bp-grid" />
@@ -223,8 +281,10 @@ function SalesChart({ months, currency, yearFrom, yearTo }: { months: MonthSales
         ))}
         {months.map((month, index) => {
           const value = values[index];
-          const previous = index === 0 ? 0 : values[index - 1];
-          const barW = Math.min(42, slot - 18);
+          const previous = singleMonth && previousBaseline != null
+            ? previousBaseline
+            : index === 0 ? 0 : values[index - 1];
+          const barW = singleMonth ? Math.min(84, slot - 18) : Math.min(42, slot - 18);
           const x = pad.l + slot * index + (slot - barW) / 2;
           const zero = value === 0;
           const barH = zero ? 14 : Math.max(y(0) - y(value), 4);
@@ -250,9 +310,11 @@ function SalesChart({ months, currency, yearFrom, yearTo }: { months: MonthSales
               <rect x={pad.l + slot * index} y={pad.t} width={slot} height={innerH} fill="transparent" />
               <rect className={`bp-bar ${tone}`} x={x} y={top} width={barW} height={barH} rx="6" />
               <text x={x + barW / 2} y={top - 8} textAnchor="middle" className={zero ? 'bp-zero' : 'bp-bar-label'}>
-                {zero ? formatMoney(currency, 0) : axisMoney(currency, value)}
+                {zero || singleMonth ? formatMoney(currency, value) : axisMoney(currency, value)}
               </text>
-              <text x={pad.l + slot * index + slot / 2} y={height - 16} textAnchor="middle" className="bp-axis">{shortMonth(month.period)}</text>
+              <text x={pad.l + slot * index + slot / 2} y={height - 16} textAnchor="middle" className="bp-axis">
+                {singleMonth ? monthName(month.period) : shortMonth(month.period)}
+              </text>
             </g>
           );
         })}
@@ -262,6 +324,9 @@ function SalesChart({ months, currency, yearFrom, yearTo }: { months: MonthSales
         <span><i className="down" /> Lower than the previous month</span>
         <span><i className="zero" /> No sales booked</span>
       </div>
+      {singleMonth && months[0] && Number(months[0].value) === 0 ? (
+        <p className="bp-month-empty-note" role="status">No sales were booked in this month.</p>
+      ) : null}
       {active ? (
         <p className="bp-tip" role="status">
           <strong>{monthName(active.period)}</strong>
@@ -269,7 +334,7 @@ function SalesChart({ months, currency, yearFrom, yearTo }: { months: MonthSales
           <span>{active.deals.toLocaleString('en-IN')} priced {active.deals === 1 ? 'win' : 'wins'}</span>
           <Link className="bp-tip-link" to={`/dashboard/opportunities?status=WON&closeFrom=${active.period}-01&closeTo=${lastDay(active.period)}`}>View deals</Link>
         </p>
-      ) : <p className="bp-tip quiet">Hover a month to see the exact sales amount. Click a bar to open won deals.</p>}
+      ) : <p className="bp-tip quiet">Hover {singleMonth ? 'the bar' : 'a month'} to see the exact sales amount. Click {singleMonth ? 'the bar' : 'a bar'} to open won deals.</p>}
       <p className="small muted">Period covered: {yearFrom} to {yearTo}. Amounts are Indian Rupees.</p>
       <table className="bi-sr">
         <caption>Sales booked by month</caption>
@@ -439,9 +504,112 @@ export function BusinessDashboard() {
   const { data, loading, error, reload } = useFetch<Executive>(endpoint);
   const business = data?.business;
 
+  const [selectedTrendMonth, setSelectedTrendMonth] = useState<string>('');
+  const [pickerYear, setPickerYear] = useState<string>('');
+  const [trendData, setTrendData] = useState<MonthlySalesTrendResponse | null>(null);
+  const [trendLoading, setTrendLoading] = useState(false);
+  const [trendError, setTrendError] = useState('');
+  const trendSeqRef = useRef(0);
+
+  const loadSalesTrend = useCallback((month: string) => {
+    if (!month) {
+      trendSeqRef.current += 1;
+      setTrendData(null);
+      setTrendLoading(false);
+      setTrendError('');
+      return;
+    }
+    const seq = ++trendSeqRef.current;
+    setTrendLoading(true);
+    setTrendError('');
+    const params = new URLSearchParams({ month });
+    if (teamId) params.set('teamId', teamId);
+    if (employeeId) params.set('employeeId', employeeId);
+    apiRequest(`/dashboard/sales-trend?${params.toString()}`)
+      .then((res) => {
+        if (seq !== trendSeqRef.current) return;
+        setTrendData(res.data as MonthlySalesTrendResponse);
+      })
+      .catch((err: unknown) => {
+        if (seq !== trendSeqRef.current) return;
+        setTrendData(null);
+        setTrendError(err instanceof Error ? err.message : 'Selected month sales data could not be loaded.');
+      })
+      .finally(() => {
+        if (seq === trendSeqRef.current) setTrendLoading(false);
+      });
+  }, [teamId, employeeId]);
+
+  useEffect(() => {
+    if (!selectedTrendMonth) return;
+    loadSalesTrend(selectedTrendMonth);
+  }, [selectedTrendMonth, loadSalesTrend]);
+
+  const availablePeriods = useMemo(() => {
+    const fromTrend = trendData?.availableMonths ?? [];
+    const fromBusiness = business?.sales?.availableMonths ?? business?.sales?.months.map((m) => m.period) ?? [];
+    return [...new Set([...fromBusiness, ...fromTrend])].sort();
+  }, [business?.sales?.availableMonths, business?.sales?.months, trendData?.availableMonths]);
+
+  const availableYears = useMemo(
+    () => [...new Set(availablePeriods.map((period) => period.slice(0, 4)))].sort((a, b) => Number(b) - Number(a)),
+    [availablePeriods]
+  );
+
+  const availableMonthsInYear = useMemo(() => {
+    const activeYear = pickerYear || (selectedTrendMonth ? selectedTrendMonth.slice(0, 4) : '');
+    if (!activeYear) return CALENDAR_MONTHS;
+    const nums = new Set(availablePeriods.filter((p) => p.startsWith(`${activeYear}-`)).map((p) => p.slice(5, 7)));
+    return CALENDAR_MONTHS.filter((m) => nums.size === 0 || nums.has(m.num));
+  }, [availablePeriods, pickerYear, selectedTrendMonth]);
+
+  function selectCalendarYear(nextYear: string) {
+    setPickerYear(nextYear);
+    if (!nextYear) {
+      setSelectedTrendMonth('');
+      setTrendData(null);
+      setTrendError('');
+      return;
+    }
+    if (selectedTrendMonth) {
+      const monthPart = selectedTrendMonth.slice(5, 7);
+      const candidate = `${nextYear}-${monthPart}`;
+      if (availablePeriods.includes(candidate)) {
+        setSelectedTrendMonth(candidate);
+      } else {
+        const firstForYear = availablePeriods.find((p) => p.startsWith(`${nextYear}-`)) ?? '';
+        setSelectedTrendMonth(firstForYear);
+      }
+    }
+  }
+
+  function selectCalendarMonth(monthNum: string) {
+    if (!monthNum) {
+      setSelectedTrendMonth('');
+      setTrendData(null);
+      setTrendError('');
+      return;
+    }
+    const fyStart = business?.financialYear.startYear ?? new Date().getFullYear();
+    const defaultYearForFy = Number(monthNum) >= 4 ? String(fyStart) : String(fyStart + 1);
+    const resolvedYear = pickerYear
+      || (selectedTrendMonth ? selectedTrendMonth.slice(0, 4) : '')
+      || (availableYears.includes(defaultYearForFy) ? defaultYearForFy : availableYears[0] ?? String(fyStart));
+    setPickerYear(resolvedYear);
+    setSelectedTrendMonth(`${resolvedYear}-${monthNum}`);
+  }
+
+  function resetSalesTrendMonth() {
+    setSelectedTrendMonth('');
+    setPickerYear('');
+    setTrendData(null);
+    setTrendError('');
+  }
+
   function chooseYear(next: number) {
     setYear(next);
     setPreset('financial_year');
+    resetSalesTrendMonth();
   }
 
   function choosePreset(next: string) {
@@ -690,19 +858,100 @@ export function BusinessDashboard() {
             <div className="bp-hero-head">
               <div>
                 <h2>Monthly sales trend</h2>
-                <p>April to March. Every month is shown, including months with no sales booked.</p>
+                <p>
+                  {selectedTrendMonth
+                    ? `Selected month: ${monthName(selectedTrendMonth)}${trendData ? ` · Compared with ${trendData.previousLabel}.` : '.'}`
+                    : 'April to March. Every month is shown, including months with no sales booked.'}
+                </p>
               </div>
               {business.sales ? (
-                <div className="bp-year-total">
-                  <span>This year</span>
-                  <strong>{formatMoney(currency, business.sales.yearTotal)}</strong>
+                <div className="bp-hero-right">
+                  <div className="bp-month-picker" role="group" aria-label="Monthly sales trend month and year selector">
+                    <label className="bp-month-field">
+                      <span>Month</span>
+                      <select
+                        aria-label="Select sales trend month"
+                        value={selectedTrendMonth ? selectedTrendMonth.slice(5, 7) : ''}
+                        onChange={(event) => selectCalendarMonth(event.target.value)}
+                      >
+                        <option value="">All (Full FY)</option>
+                        {availableMonthsInYear.map((m) => (
+                          <option key={m.num} value={m.num}>{m.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="bp-month-field">
+                      <span>Year</span>
+                      <select
+                        aria-label="Select sales trend year"
+                        value={pickerYear || (selectedTrendMonth ? selectedTrendMonth.slice(0, 4) : '')}
+                        onChange={(event) => selectCalendarYear(event.target.value)}
+                      >
+                        <option value="">FY view</option>
+                        {availableYears.map((y) => (
+                          <option key={y} value={y}>{y}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {selectedTrendMonth ? (
+                      <button type="button" className="btn btn-outline btn-sm" onClick={resetSalesTrendMonth}>
+                        <RotateCcw size={13} /> Reset
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="bp-year-total">
+                    <span>This year (FY)</span>
+                    <strong>{formatMoney(currency, business.sales.yearTotal)}</strong>
+                  </div>
                 </div>
               ) : null}
             </div>
-            {!business.sales ? <p className="empty">Sales figures are outside your access.</p> : (
+
+            {selectedTrendMonth && trendData ? (
+              <div className="bp-month-summary" role="region" aria-label="Selected month sales summary">
+                <div className="bp-month-summary-main">
+                  <span className="small muted">{trendData.label}</span>
+                  <strong>{formatMoney(currency, trendData.selected.value)}</strong>
+                  <span className="small muted">
+                    ({trendData.selected.deals.toLocaleString('en-IN')} priced {trendData.selected.deals === 1 ? 'win' : 'wins'})
+                  </span>
+                </div>
+                <span className={`bp-trend ${trendData.comparison.direction}`}>
+                  {trendData.comparison.message}
+                </span>
+              </div>
+            ) : null}
+
+            {!business.sales ? (
+              <p className="empty">Sales figures are outside your access.</p>
+            ) : selectedTrendMonth ? (
+              trendLoading ? (
+                <div className="crm-skel" style={{ minHeight: 260, marginTop: 12 }} aria-busy="true" aria-label={`Loading sales for ${monthName(selectedTrendMonth)}`} />
+              ) : trendError ? (
+                <div className="empty" role="alert" style={{ marginTop: 12 }}>
+                  <p>{trendError}</p>
+                  <div className="crm-row" style={{ justifyContent: 'center' }}>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => loadSalesTrend(selectedTrendMonth)}>Try again</button>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={resetSalesTrendMonth}>Back to Full FY</button>
+                  </div>
+                </div>
+              ) : trendData ? (
+                <SalesChart
+                  months={[trendData.selected]}
+                  currency={trendData.currencyCode ?? currency}
+                  yearFrom={trendData.from}
+                  yearTo={trendData.to}
+                  previousBaseline={Number(trendData.previous.value)}
+                  singleMonth
+                />
+              ) : null
+            ) : (
               <SalesChart months={business.sales.months} currency={currency} yearFrom={business.financialYear.from} yearTo={business.financialYear.to} />
             )}
-            {business.sales && business.sales.otherCurrencies.length > 0 ? (
+
+            {selectedTrendMonth && trendData && trendData.otherCurrencies.length > 0 ? (
+              <p className="small muted">Not included above for {trendData.label}: {trendData.otherCurrencies.map((row) => `${formatMoney(row.currencyCode, row.value)}`).join(', ')}.</p>
+            ) : !selectedTrendMonth && business.sales && business.sales.otherCurrencies.length > 0 ? (
               <p className="small muted">Not included above: {business.sales.otherCurrencies.map((row) => `${formatMoney(row.currencyCode, row.value)}`).join(', ')}. Those amounts stay in the currency they were saved in.</p>
             ) : null}
           </section>

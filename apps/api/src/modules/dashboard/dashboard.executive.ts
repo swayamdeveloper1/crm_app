@@ -42,6 +42,12 @@ export function isIsoDate(value: string): boolean {
   return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
 }
 
+export function isIsoMonth(value: string): boolean {
+  if (!/^\d{4}-\d{2}$/.test(value)) return false;
+  const month = Number(value.slice(5, 7));
+  return month >= 1 && month <= 12;
+}
+
 function iso(year: number, month: number, day: number) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
@@ -234,6 +240,164 @@ function fillSales(months: string[], rows: MonthSales[]): MonthSales[] {
   return months.map((period) => found.get(period) ?? { period, value: '0.00', deals: 0, unpriced: 0 });
 }
 
+function monthLabel(period: string): string {
+  const [y, m] = period.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(new Date(Date.UTC(y, m - 1, 1)));
+}
+
+async function listAvailableSalesMonths(
+  scope: PermissionScope,
+  actor: Actor,
+  timezone: string,
+  today: string,
+  filters: DashFilters,
+  seedYear?: number
+): Promise<string[]> {
+  const currentFy = financialYearStart(today);
+  const baseYears = [currentFy, currentFy - 1, currentFy - 2].filter((year) => year >= 2000);
+  if (seedYear != null && seedYear >= 2000 && seedYear <= currentFy) baseYears.push(seedYear);
+
+  const params: unknown[] = [timezone];
+  const where = dashWhere(scope, actor, params, 'o', filters);
+  const result = await query<{ period: string }>(
+    `SELECT DISTINCT to_char(o.closed_at AT TIME ZONE $1, 'YYYY-MM') AS period
+     FROM opportunities o
+     WHERE o.status = 'WON' AND o.closed_at IS NOT NULL AND ${where}
+     ORDER BY period ASC`,
+    params
+  );
+
+  const set = new Set<string>();
+  for (const fy of baseYears) {
+    for (const m of financialYearMonths(fy)) set.add(m);
+  }
+  for (const row of result.rows) {
+    if (isIsoMonth(row.period)) set.add(row.period);
+  }
+  return [...set].sort();
+}
+
+async function otherCurrenciesForWindow(
+  scope: PermissionScope,
+  actor: Actor,
+  from: string,
+  to: string,
+  timezone: string,
+  currencyCode: string | null,
+  filters: DashFilters
+) {
+  const params: unknown[] = [];
+  const where = dashWhere(scope, actor, params, 'o', filters);
+  const window = zonePeriod('o.closed_at', params, from, to, timezone);
+  params.push(currencyCode);
+  const currencyParam = params.length;
+  const result = await query<{ currency_code: string; value: string }>(
+    `SELECT o.currency_code, COALESCE(SUM(o.expected_value), 0)::text AS value
+     FROM opportunities o
+     WHERE o.status = 'WON' AND o.expected_value IS NOT NULL AND o.currency_code IS NOT NULL
+       AND ($${currencyParam}::text IS NULL OR o.currency_code <> $${currencyParam})
+       AND ${where} AND ${window}
+     GROUP BY o.currency_code
+     ORDER BY o.currency_code`,
+    params
+  );
+  return result.rows;
+}
+
+export async function getMonthlySalesTrend(
+  actor: Actor,
+  permissions: PermissionGrant[],
+  input: {
+    month?: string | null;
+    teamId?: string | null;
+    employeeId?: string | null;
+    salesExecutiveId?: string | null;
+    accountId?: string | null;
+  }
+) {
+  const opportunityScope = bestScope(permissions, 'opportunities.read');
+  if (!readable(opportunityScope)) {
+    throw new AppError('Sales figures are outside your access', 403);
+  }
+
+  const { filters } = await resolveDashFilters(actor, permissions, {
+    teamId: input.teamId ?? null,
+    employeeId: input.employeeId ?? null,
+    salesExecutiveId: input.salesExecutiveId ?? null,
+    accountId: input.accountId ?? null
+  });
+
+  const clock = await query<{ timezone: string; today: string; currency_code: string | null }>(
+    `SELECT timezone, to_char((CURRENT_TIMESTAMP AT TIME ZONE timezone)::date, 'YYYY-MM-DD') AS today, currency_code
+     FROM organization_profile LIMIT 1`
+  );
+  const timezone = clock.rows[0]?.timezone ?? 'UTC';
+  const today = clock.rows[0]?.today ?? new Date().toISOString().slice(0, 10);
+  const currencyCode = clock.rows[0]?.currency_code ?? null;
+
+  const requested = (input.month ?? '').trim();
+  const targetMonth = requested || today.slice(0, 7);
+  if (!isIsoMonth(targetMonth)) {
+    throw new AppError('Choose a valid month and year', 400);
+  }
+
+  const previousPeriod = shiftMonth(targetMonth, -1);
+  const currentBounds = calendarMonth(targetMonth);
+  const previousBounds = calendarMonth(previousPeriod);
+
+  const [rows, otherCurrencies, availableMonths] = await Promise.all([
+    salesByMonth(opportunityScope, actor, previousBounds.from, currentBounds.to, timezone, currencyCode, filters),
+    otherCurrenciesForWindow(opportunityScope, actor, currentBounds.from, currentBounds.to, timezone, currencyCode, filters),
+    listAvailableSalesMonths(opportunityScope, actor, timezone, today, filters)
+  ]);
+
+  const byPeriod = new Map(rows.map((row) => [row.period, row]));
+  const selected = byPeriod.get(targetMonth) ?? { period: targetMonth, value: '0.00', deals: 0, unpriced: 0 };
+  const previous = byPeriod.get(previousPeriod) ?? { period: previousPeriod, value: '0.00', deals: 0, unpriced: 0 };
+
+  const currentVal = Number(selected.value);
+  const prevVal = Number(previous.value);
+  const deltaAmount = (currentVal - prevVal).toFixed(2);
+  const prevLabel = monthLabel(previousPeriod);
+  const pct = prevVal <= 0 ? null : Math.round(((currentVal - prevVal) / prevVal) * 1000) / 10;
+  const direction: 'up' | 'down' | 'flat' = currentVal > prevVal ? 'up' : currentVal < prevVal ? 'down' : 'flat';
+
+  let message: string;
+  if (prevVal <= 0) {
+    message = currentVal > 0
+      ? `Up ${formatHighlightMoney(currencyCode, selected.value)} from ${formatHighlightMoney(currencyCode, '0')} in ${prevLabel} (no prior-month baseline for % change)`
+      : `No sales booked in ${prevLabel} either`;
+  } else if (pct === 0) {
+    message = `Matches ${prevLabel} (${formatHighlightMoney(currencyCode, previous.value)})`;
+  } else {
+    const sign = pct! > 0 ? '+' : '';
+    message = `${sign}${pct}% vs ${prevLabel} (${formatHighlightMoney(currencyCode, previous.value)})`;
+  }
+
+  return {
+    currencyCode,
+    timezone,
+    month: targetMonth,
+    label: monthLabel(targetMonth),
+    from: currentBounds.from,
+    to: currentBounds.to,
+    previousMonth: previousPeriod,
+    previousLabel: prevLabel,
+    selected,
+    previous,
+    otherCurrencies: otherCurrencies.map((row) => ({ currencyCode: row.currency_code, value: row.value })),
+    comparison: {
+      previousPeriod,
+      previousValue: previous.value,
+      deltaAmount,
+      changePercent: pct,
+      direction,
+      message
+    },
+    availableMonths
+  };
+}
+
 async function getBusiness(actor: Actor, permissions: PermissionGrant[], timezone: string, today: string, startYear: number, currencyCode: string | null, filters: DashFilters) {
   const opportunityScope = bestScope(permissions, 'opportunities.read');
   const enquiryScope = bestScope(permissions, 'enquiries.read');
@@ -248,27 +412,11 @@ async function getBusiness(actor: Actor, permissions: PermissionGrant[], timezon
 
   const monthly = async () => {
     if (!readable(opportunityScope)) return null;
-    const [yearRows, recentRows, other] = await Promise.all([
+    const [yearRows, recentRows, other, availableMonths] = await Promise.all([
       salesByMonth(opportunityScope, actor, bounds.from, bounds.to, timezone, currencyCode, filters),
       salesByMonth(opportunityScope, actor, previousBounds.from, currentBounds.to, timezone, currencyCode, filters),
-      (async () => {
-        const params: unknown[] = [];
-        const where = dashWhere(opportunityScope, actor, params, 'o', filters);
-        const window = zonePeriod('o.closed_at', params, bounds.from, bounds.to, timezone);
-        params.push(currencyCode);
-        const currencyParam = params.length;
-        const result = await query<{ currency_code: string; value: string }>(
-          `SELECT o.currency_code, COALESCE(SUM(o.expected_value), 0)::text AS value
-           FROM opportunities o
-           WHERE o.status = 'WON' AND o.expected_value IS NOT NULL AND o.currency_code IS NOT NULL
-             AND ($${currencyParam}::text IS NULL OR o.currency_code <> $${currencyParam})
-             AND ${where} AND ${window}
-           GROUP BY o.currency_code
-           ORDER BY o.currency_code`,
-          params
-        );
-        return result.rows;
-      })()
+      otherCurrenciesForWindow(opportunityScope, actor, bounds.from, bounds.to, timezone, currencyCode, filters),
+      listAvailableSalesMonths(opportunityScope, actor, timezone, today, filters, startYear)
     ]);
     const months = fillSales(financialYearMonths(startYear), yearRows);
     const recent = new Map(recentRows.map((row) => [row.period, row]));
@@ -284,6 +432,7 @@ async function getBusiness(actor: Actor, permissions: PermissionGrant[], timezon
     }
     return {
       months,
+      availableMonths,
       currencyCode,
       otherCurrencies: other.map((row) => ({ currencyCode: row.currency_code, value: row.value })),
       current,
