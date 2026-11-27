@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { BarChart3, FileSpreadsheet, LayoutDashboard } from 'lucide-react';
 import { AnalysisDashboard } from './AnalysisDashboard';
 import { ReportBuilder } from './ReportBuilder';
 import { ClassicSummary } from './ClassicSummary';
@@ -28,10 +29,33 @@ export function ReportsHub() {
   return (
     <div className="rh">
       <p className="crumbs">Insights</p>
-      <div className="crm-head">
+      <div className="crm-head rh-head">
         <div>
-          <h1>Reports & Analytics</h1>
-          <p>Build detailed reports or review the executive analysis dashboard. Both use the records you are allowed to see.</p>
+          <h1>{tab === 'analysis' ? 'Analysis Dashboard' : tab === 'classic' ? 'Classic summary' : 'Reports'}</h1>
+          <p>
+            {tab === 'analysis'
+              ? 'Sales booked, pipeline, quotations, and operational insights in a Power BI–style view.'
+              : tab === 'classic'
+                ? 'Legacy period summary for quick totals.'
+                : 'Compare and export live CRM reports. Choose a report type, apply filters, then review totals and detail rows.'}
+          </p>
+        </div>
+        <div className="crm-row rh-head-actions">
+          {tab !== 'analysis' ? (
+            <button type="button" className="btn btn-primary" onClick={() => select('analysis')}>
+              <BarChart3 size={15} /> Analysis Dashboard
+            </button>
+          ) : null}
+          {tab !== 'reports' ? (
+            <button type="button" className="btn btn-outline" onClick={() => select('reports')}>
+              <FileSpreadsheet size={15} /> Custom Report Builder
+            </button>
+          ) : null}
+          {tab !== 'classic' ? (
+            <button type="button" className="btn btn-outline" onClick={() => select('classic')}>
+              <LayoutDashboard size={15} /> Classic summary
+            </button>
+          ) : null}
         </div>
       </div>
       <div className="rh-tabs" role="tablist" aria-label="Reports sections">

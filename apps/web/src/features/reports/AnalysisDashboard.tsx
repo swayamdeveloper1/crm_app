@@ -1,11 +1,13 @@
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeDollarSign, ClipboardCheck, Inbox, Target, TrendingUp, AlertTriangle, CheckCircle2, Hourglass } from 'lucide-react';
+import {
+  AlertTriangle, BadgeDollarSign, CheckCircle2, ClipboardCheck, Download, Hourglass,
+  Inbox, Printer, RefreshCw, Target, TrendingUp
+} from 'lucide-react';
 import { useFetch } from '../../hooks/useFetch';
 import { CURRENCY_CONFIG, formatMoney } from '../../lib/money';
 import { AccountSelect, OwnerSelect } from '../../components/forms/LinkedSelects';
 import { apiRequest } from '../../services/api';
-import { useEffect } from 'react';
 
 type MonthSales = { period: string; value: string; deals: number; unpriced: number };
 type Stage = { code: string; label: string; count: number; value: string };
@@ -66,12 +68,22 @@ type SummarySlice = {
   service: null | { open?: number; overdue?: number; resolved?: number; resolutionAttainment?: number | null };
 };
 
+type ViewTab = 'executive' | 'pipeline' | 'quotations' | 'team' | 'ops';
+
 const FUNNEL = [
-  { key: 'fresh', label: 'New', note: 'Not contacted yet' },
-  { key: 'contacted', label: 'Contacted', note: 'Contacted or qualified' },
-  { key: 'converted', label: 'Converted', note: 'Became an opportunity' },
-  { key: 'lost', label: 'Lost', note: 'Closed without conversion' }
+  { key: 'fresh', label: 'New', note: 'Not contacted yet', color: '#0f766e' },
+  { key: 'contacted', label: 'Contacted', note: 'Contacted or qualified', color: '#0369a1' },
+  { key: 'converted', label: 'Converted', note: 'Became an opportunity', color: '#15803d' },
+  { key: 'lost', label: 'Lost', note: 'Closed without conversion', color: '#b3261e' }
 ] as const;
+
+const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
+  { id: 'executive', label: 'Executive Overview' },
+  { id: 'pipeline', label: 'Pipeline & Enquiries' },
+  { id: 'quotations', label: 'Quotations & Approvals' },
+  { id: 'team', label: 'Team Performance' },
+  { id: 'ops', label: 'Operational Insights' }
+];
 
 function monthName(period: string) {
   const [year, month] = period.split('-').map(Number);
@@ -107,10 +119,153 @@ function axisMoney(currency: string | null, value: number) {
   return formatMoney(CURRENCY_CONFIG.code, value);
 }
 
+function DonutChart({
+  slices,
+  centerLabel,
+  centerValue
+}: {
+  slices: Array<{ label: string; value: number; color: string }>;
+  centerLabel: string;
+  centerValue: string;
+}) {
+  const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  const size = 220;
+  const stroke = 28;
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  const visible = slices.filter((slice) => slice.value > 0);
+
+  return (
+    <div className="bi-donut">
+      <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label={centerLabel}>
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--gray-light)" strokeWidth={stroke} />
+        {total === 0 ? null : visible.map((slice) => {
+          const length = (slice.value / total) * circumference;
+          const dash = `${length} ${circumference - length}`;
+          const el = (
+            <circle
+              key={slice.label}
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="none"
+              stroke={slice.color}
+              strokeWidth={stroke}
+              strokeDasharray={dash}
+              strokeDashoffset={-offset}
+              strokeLinecap="butt"
+              transform={`rotate(-90 ${size / 2} ${size / 2})`}
+            />
+          );
+          offset += length;
+          return el;
+        })}
+        <text x={size / 2} y={size / 2 - 6} textAnchor="middle" className="bi-donut-value">{centerValue}</text>
+        <text x={size / 2} y={size / 2 + 16} textAnchor="middle" className="bi-donut-label">{centerLabel}</text>
+      </svg>
+      <ul className="bi-donut-legend">
+        {slices.map((slice) => (
+          <li key={slice.label}>
+            <i style={{ background: slice.color }} />
+            <span>{slice.label}</span>
+            <strong>{slice.value.toLocaleString('en-IN')}</strong>
+            <em>{total === 0 ? '0%' : `${Math.round((slice.value / total) * 100)}%`}</em>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function HBarChart({
+  rows,
+  valueLabel
+}: {
+  rows: Array<{ label: string; value: number; display: string }>;
+  valueLabel: string;
+}) {
+  const max = Math.max(1, ...rows.map((row) => row.value));
+  return (
+    <div className="bi-hbars" aria-label={valueLabel}>
+      {rows.length === 0 ? <p className="muted">No data for this view.</p> : rows.map((row) => (
+        <div className="bi-hbar" key={row.label}>
+          <div className="bi-hbar-meta">
+            <span title={row.label}>{row.label}</span>
+            <strong>{row.display}</strong>
+          </div>
+          <div className="bi-hbar-track"><i style={{ width: `${Math.max(4, (row.value / max) * 100)}%` }} /></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AreaTimeline({ months, currency }: { months: MonthSales[]; currency: string | null }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const width = 640;
+  const height = 260;
+  const pad = { l: 64, r: 16, t: 28, b: 40 };
+  const values = months.map((month) => Number(month.value));
+  const headcounts = months.map((month) => month.deals);
+  const peakMoney = Math.max(1, ...values);
+  const peakDeals = Math.max(1, ...headcounts);
+  const innerW = width - pad.l - pad.r;
+  const innerH = height - pad.t - pad.b;
+  const x = (index: number) => pad.l + (innerW * index) / Math.max(months.length - 1, 1);
+  const yMoney = (value: number) => pad.t + innerH * (1 - value / peakMoney);
+  const yDeals = (value: number) => pad.t + innerH * (1 - value / peakDeals);
+  const area = months.map((month, index) => `${index === 0 ? 'M' : 'L'}${x(index)},${yMoney(Number(month.value))}`).join(' ');
+  const areaClose = months.length
+    ? `${area} L${x(months.length - 1)},${pad.t + innerH} L${x(0)},${pad.t + innerH} Z`
+    : '';
+  const lineDeals = months.map((month, index) => `${index === 0 ? 'M' : 'L'}${x(index)},${yDeals(month.deals)}`).join(' ');
+  const active = hover == null ? null : months[hover];
+
+  return (
+    <div className="bi-area">
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Sales and wins timeline">
+        <defs>
+          <linearGradient id="biAreaFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#0f766e" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="#0f766e" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {[0, 0.5, 1].map((ratio) => {
+          const y = pad.t + innerH * (1 - ratio);
+          return <line key={ratio} x1={pad.l} x2={width - pad.r} y1={y} y2={y} className="bp-grid" />;
+        })}
+        {areaClose ? <path d={areaClose} fill="url(#biAreaFill)" /> : null}
+        {area ? <path d={area} fill="none" stroke="#0f766e" strokeWidth="2.5" /> : null}
+        {lineDeals ? <path d={lineDeals} fill="none" stroke="#0369a1" strokeWidth="2" strokeDasharray="4 3" /> : null}
+        {months.map((month, index) => (
+          <g key={month.period} onMouseEnter={() => setHover(index)} onMouseLeave={() => setHover(null)}>
+            <circle cx={x(index)} cy={yMoney(Number(month.value))} r={hover === index ? 5 : 3.5} fill="#0f766e" />
+            <text x={x(index)} y={height - 14} textAnchor="middle" className="bp-axis">{shortMonth(month.period)}</text>
+          </g>
+        ))}
+        <text x={pad.l - 8} y={pad.t + 4} textAnchor="end" className="bp-axis">{axisMoney(currency, peakMoney)}</text>
+        <text x={pad.l - 8} y={pad.t + innerH + 4} textAnchor="end" className="bp-axis">{axisMoney(currency, 0)}</text>
+      </svg>
+      <div className="bp-legend">
+        <span><i className="up" /> Sales booked</span>
+        <span><i style={{ background: '#0369a1' }} /> Priced wins</span>
+      </div>
+      {active ? (
+        <p className="bp-tip" role="status">
+          <strong>{monthName(active.period)}</strong>
+          <span>{formatMoney(currency, active.value)} sales booked</span>
+          <span>{active.deals.toLocaleString('en-IN')} priced {active.deals === 1 ? 'win' : 'wins'}</span>
+        </p>
+      ) : <p className="bp-tip quiet">Hover a month to compare sales booked and win count.</p>}
+    </div>
+  );
+}
+
 function SalesChart({ months, currency }: { months: MonthSales[]; currency: string | null }) {
   const [hover, setHover] = useState<number | null>(null);
   const width = 960;
-  const height = 320;
+  const height = 280;
   const pad = { l: 78, r: 18, t: 36, b: 46 };
   const values = months.map((month) => Number(month.value));
   const peak = Math.max(0, ...values);
@@ -160,20 +315,24 @@ function SalesChart({ months, currency }: { months: MonthSales[]; currency: stri
           <strong>{monthName(active.period)}</strong>
           <span>{formatMoney(currency, active.value)} sales booked</span>
           <span>{active.deals.toLocaleString('en-IN')} priced {active.deals === 1 ? 'win' : 'wins'}</span>
-          <Link className="crm-more" to={`/dashboard/opportunities?status=WON`}>View won opportunities</Link>
+          <Link className="crm-more" to="/dashboard/opportunities?status=WON">View won opportunities</Link>
         </p>
       ) : <p className="bp-tip quiet">Hover a month to see the exact sales amount. Months with ₹0 stay on the chart.</p>}
     </div>
   );
 }
 
-function Kpi({ icon, title, value, note, trend, tone, href }: {
-  icon: ReactNode; title: string; value: string | null; note: string; trend?: string; tone?: 'up' | 'down' | 'flat'; href: string;
+function Kpi({
+  icon, title, value, note, trend, tone, href, accent = 'default'
+}: {
+  icon: ReactNode; title: string; value: string | null; note: string; trend?: string; tone?: 'up' | 'down' | 'flat'; href: string; accent?: 'default' | 'warn' | 'info' | 'ok' | 'bad';
 }) {
   return (
-    <Link className="crm-card bi-kpi" to={href}>
-      <div className="bi-kpi-icon">{icon}</div>
-      <span className="lbl">{title}</span>
+    <Link className={`crm-card bi-kpi bi-kpi-${accent}`} to={href}>
+      <div className="bi-kpi-top">
+        <div className="bi-kpi-icon">{icon}</div>
+        <span className="lbl">{title}</span>
+      </div>
       <span className="val">{value ?? '—'}</span>
       <span className="small muted">{note}</span>
       {trend ? <span className={`bi-trend ${tone ?? 'flat'}`}>{trend}</span> : null}
@@ -186,6 +345,7 @@ export function AnalysisDashboard() {
   const [ownerId, setOwnerId] = useState('');
   const [accountId, setAccountId] = useState('');
   const [owners, setOwners] = useState<Array<{ id: string; name: string }>>([]);
+  const [view, setView] = useState<ViewTab>('executive');
   const endpoint = useMemo(() => {
     const params = new URLSearchParams({ preset: 'financial_year' });
     if (year != null) params.set('year', String(year));
@@ -216,14 +376,71 @@ export function AnalysisDashboard() {
   const quoteValue = (status: string) => quotes.find((row) => row.status === status);
   const conversion = summary?.sales?.performance?.conversionRate;
   const openPipeline = business?.activeOpportunities;
-
-  // Client filter note: account filter is applied via drill-through links; executive API is org-scoped FY.
   const accountHint = accountId ? 'Account filter applies when you open the linked detail lists.' : null;
+  const pendingQuotes = (quoteValue('SUBMITTED')?.count ?? business?.pendingApprovals ?? 0);
+  const approvedQuotes = quoteValue('APPROVED')?.count ?? 0;
+  const rejectedQuotes = quoteValue('REJECTED')?.count ?? 0;
+  const acceptedQuotes = quoteValue('ACCEPTED')?.count ?? 0;
+  const draftQuotes = quoteValue('DRAFT')?.count ?? 0;
+  const ownerRows = (summary?.sales?.openByOwner ?? []).slice(0, 8).map((row) => ({
+    label: row.owner,
+    value: Number(row.value) || row.count,
+    display: `${row.count} · ${formatMoney(currency, row.value)}`
+  }));
+  const stageRows = (business?.pipeline?.stages ?? []).map((stage) => ({
+    label: stage.label,
+    value: Number(stage.value) || stage.count,
+    display: `${stage.count} · ${formatMoney(currency, stage.value)}`
+  }));
+  const enquirySlices = business?.enquiries
+    ? FUNNEL.map((item) => ({ label: item.label, value: business.enquiries![item.key], color: item.color }))
+    : [];
+  const quoteSlices = [
+    { label: 'Draft', value: draftQuotes, color: '#64748b' },
+    { label: 'Submitted', value: pendingQuotes, color: '#d97706' },
+    { label: 'Approved', value: approvedQuotes, color: '#0f766e' },
+    { label: 'Accepted', value: acceptedQuotes, color: '#15803d' },
+    { label: 'Rejected', value: rejectedQuotes, color: '#b3261e' }
+  ];
+  const winLossSlices = [
+    { label: 'Won', value: summary?.sales?.performance?.won ?? 0, color: '#0f766e' },
+    { label: 'Lost', value: summary?.sales?.performance?.lost ?? 0, color: '#b3261e' }
+  ];
+  const refreshed = data?.refreshedAt
+    ? new Date(data.refreshedAt).toLocaleString('en-IN')
+    : '—';
+  const rowCount = (summary?.sales?.openByOwner?.reduce((sum, row) => sum + row.count, 0) ?? 0)
+    + (business?.enquiries?.received ?? 0)
+    + quotes.reduce((sum, row) => sum + row.count, 0);
+
+  const printPage = () => window.print();
+  const exportCsvHint = () => {
+    const params = new URLSearchParams({ tab: 'reports' });
+    window.location.assign(`/dashboard/reports?${params.toString()}`);
+  };
 
   return (
-    <div className="bp rh-analysis">
-      <div className="rh-toolbar">
-        <div className="rh-filters">
+    <div className="bp rh-analysis bi-dash">
+      <div className="bi-dash-head">
+        <p className="bi-dash-note">Interactive KPI cards and charts for the selected financial year. Use the tabs below to switch analytical views.</p>
+        <div className="crm-row bi-dash-actions">
+          <button className="btn btn-outline btn-sm" type="button" onClick={reload}><RefreshCw size={14} /> Refresh</button>
+          <button className="btn btn-outline btn-sm" type="button" onClick={exportCsvHint}><Download size={14} /> Export CSV</button>
+          <button className="btn btn-outline btn-sm" type="button" onClick={printPage}><Printer size={14} /> Print</button>
+          <Link className="btn btn-primary btn-sm" to="/dashboard/reports">Custom Report Builder</Link>
+        </div>
+      </div>
+
+      <div className="bi-meta">
+        <span>Last refreshed <strong>{refreshed}</strong></span>
+        <span>Data source <strong>CRM live records</strong></span>
+        <span>Rows loaded <strong>{rowCount.toLocaleString('en-IN')}</strong></span>
+        {business ? <span>Period <strong>{business.financialYear.label}</strong></span> : null}
+      </div>
+
+      <section className="crm-card bi-slicers">
+        <div className="bi-slicer-label">Global filters</div>
+        <div className="rh-filters bi-slicer-grid">
           {business && business.financialYear.years.length > 0 ? (
             <label className="crm-field">
               <span>Financial year</span>
@@ -237,24 +454,24 @@ export function AnalysisDashboard() {
             <OwnerSelect label="Sales owner" value={ownerId} owners={owners} compact placeholder="All owners" onChange={setOwnerId} />
           ) : null}
         </div>
-        <button className="btn btn-outline btn-sm" type="button" onClick={reload}>Refresh</button>
-      </div>
-      {business ? <p className="small muted">Reporting period: <strong>{business.financialYear.label}</strong>. Sales booked use won opportunity expected value in the organization currency. Quotation totals are shown separately.</p> : null}
-      {accountHint ? <p className="small muted">{accountHint}</p> : null}
+        {accountHint ? <p className="small muted">{accountHint}</p> : null}
+        {business ? <p className="small muted">Sales booked use won opportunity expected value in the organization currency. Quotation totals are shown separately.</p> : null}
+      </section>
+
       {error ? <div className="crm-card empty" role="alert"><p>Analysis figures could not be loaded.</p><button className="btn btn-outline" type="button" onClick={reload}>Try again</button></div> : null}
-      {loading && !data ? <div className="bp-kpis" aria-busy="true">{Array.from({ length: 8 }, (_, index) => <div key={index} className="crm-card crm-skel" />)}</div> : null}
+      {loading && !data ? <div className="bp-kpis rh-kpi-grid bi-kpi-row" aria-busy="true">{Array.from({ length: 8 }, (_, index) => <div key={index} className="crm-card crm-skel" />)}</div> : null}
 
       {business ? (
         <>
-          <section className="bp-kpis rh-kpi-grid">
-            <Kpi icon={<BadgeDollarSign size={18} />} title="Total sales (this month)" value={business.sales ? formatMoney(currency, business.sales.current.value) : null} href="/dashboard/opportunities?status=WON" note={`Sales booked in ${monthName(business.currentMonth)}`} trend={salesTrend?.text} tone={salesTrend?.tone} />
+          <section className="bp-kpis rh-kpi-grid bi-kpi-row">
+            <Kpi icon={<BadgeDollarSign size={18} />} title="Sales this month" value={business.sales ? formatMoney(currency, business.sales.current.value) : null} href="/dashboard/opportunities?status=WON" note={`Booked in ${monthName(business.currentMonth)}`} trend={salesTrend?.text} tone={salesTrend?.tone} />
             <Kpi icon={<TrendingUp size={18} />} title="Sales this year" value={business.sales ? formatMoney(currency, business.sales.yearTotal) : null} href="/dashboard/opportunities?status=WON" note={business.financialYear.label} />
             <Kpi icon={<Inbox size={18} />} title="New enquiries" value={business.enquiries ? business.enquiries.currentMonth.toLocaleString('en-IN') : null} href="/dashboard/enquiries" note={`Received in ${monthName(business.currentMonth)}`} trend={enquiryTrend?.text} tone={enquiryTrend?.tone} />
-            <Kpi icon={<CheckCircle2 size={18} />} title="Won opportunities" value={summary?.sales?.performance ? summary.sales.performance.won.toLocaleString('en-IN') : null} href="/dashboard/opportunities?status=WON" note={summary?.sales?.performance ? formatMoney(currency, summary.sales.performance.wonExpectedValue) : 'In the selected year'} />
-            <Kpi icon={<Target size={18} />} title="Open opportunities" value={openPipeline ? openPipeline.count.toLocaleString('en-IN') : null} href="/dashboard/opportunities?status=OPEN" note={openPipeline ? `${formatMoney(currency, openPipeline.value)} pipeline value` : 'Open now'} />
-            <Kpi icon={<BadgeDollarSign size={18} />} title="Total pipeline value" value={openPipeline ? formatMoney(currency, openPipeline.value) : null} href="/dashboard/opportunities?status=OPEN" note="Open expected value only" />
-            <Kpi icon={<TrendingUp size={18} />} title="Conversion rate" value={conversion == null ? null : `${conversion}%`} href="/dashboard/opportunities" note="Won ÷ closed opportunities in period" />
-            <Kpi icon={<ClipboardCheck size={18} />} title="Pending quotations" value={business.pendingApprovals == null ? null : business.pendingApprovals.toLocaleString('en-IN')} href="/dashboard/quotations?status=SUBMITTED" note="Submitted and waiting for approval" />
+            <Kpi icon={<CheckCircle2 size={18} />} title="Won opportunities" value={summary?.sales?.performance ? summary.sales.performance.won.toLocaleString('en-IN') : null} href="/dashboard/opportunities?status=WON" note={summary?.sales?.performance ? formatMoney(currency, summary.sales.performance.wonExpectedValue) : 'In the selected year'} accent="ok" />
+            <Kpi icon={<Target size={18} />} title="Open opportunities" value={openPipeline ? openPipeline.count.toLocaleString('en-IN') : null} href="/dashboard/opportunities?status=OPEN" note={openPipeline ? `${formatMoney(currency, openPipeline.value)} pipeline` : 'Open now'} accent="info" />
+            <Kpi icon={<Hourglass size={18} />} title="Pending quotations" value={pendingQuotes.toLocaleString('en-IN')} href="/dashboard/quotations?status=SUBMITTED" note="Awaiting approval" accent="warn" />
+            <Kpi icon={<ClipboardCheck size={18} />} title="Approved quotations" value={approvedQuotes.toLocaleString('en-IN')} href="/dashboard/quotations?status=APPROVED" note="Fully approved docs" accent="ok" />
+            <Kpi icon={<AlertTriangle size={18} />} title="Rejected quotations" value={rejectedQuotes.toLocaleString('en-IN')} href="/dashboard/quotations?status=REJECTED" note="Rejected in workflow" accent="bad" />
           </section>
 
           {business.overdueFollowUps != null && business.overdueFollowUps > 0 ? (
@@ -264,69 +481,108 @@ export function AnalysisDashboard() {
             </Link>
           ) : null}
 
-          <section className="crm-card bp-hero">
-            <div className="bp-hero-head">
-              <div>
-                <h2>Monthly sales trend</h2>
-                <p>Every month in the financial year is shown, including months with ₹0 sales booked.</p>
-              </div>
-              {business.sales ? (
-                <div className="bp-year-total">
-                  <span>Year total</span>
-                  <strong>{formatMoney(currency, business.sales.yearTotal)}</strong>
-                </div>
-              ) : null}
-            </div>
-            {!business.sales ? <p className="empty">Sales figures are outside your access.</p> : <SalesChart months={business.sales.months} currency={currency} />}
-            <details className="bp-def"><summary>How sales are counted</summary><p>{business.definition}</p></details>
-          </section>
-
-          <div className="bp-split">
-            <article className="crm-card">
-              <div className="bi-card-head"><h3>Enquiry analysis</h3><Link className="crm-more" to="/dashboard/enquiries">View enquiries</Link></div>
-              {!business.enquiries ? <p className="empty">Enquiry figures are outside your access.</p> : (
-                <>
-                  <p className="bp-funnel-total"><strong>{business.enquiries.received.toLocaleString('en-IN')}</strong> received this year<span>{business.enquiries.conversionPercent == null ? 'No conversions yet' : `${business.enquiries.conversionPercent}% converted`}</span></p>
-                  <div className="bp-funnel">
-                    {FUNNEL.map((item) => {
-                      const count = business.enquiries![item.key];
-                      const max = Math.max(1, business.enquiries!.fresh, business.enquiries!.contacted, business.enquiries!.converted, business.enquiries!.lost);
-                      return (
-                        <div className="bp-funnel-row" key={item.key}>
-                          <div><strong>{item.label}</strong><span>{item.note}</span></div>
-                          <div className="bp-track" aria-hidden="true"><i style={{ width: `${count === 0 ? 0 : Math.max(6, (count / max) * 100)}%` }} /></div>
-                          <div className="bp-funnel-count"><strong>{count.toLocaleString('en-IN')}</strong></div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </article>
-            <article className="crm-card">
-              <div className="bi-card-head"><h3>Opportunity pipeline</h3><Link className="crm-more" to="/dashboard/opportunities">View opportunities</Link></div>
-              {!business.pipeline ? <p className="empty">Pipeline figures are outside your access.</p> : (
-                <div className="bi-bars">
-                  {business.pipeline.stages.map((stage) => {
-                    const max = Math.max(1, ...business.pipeline!.stages.map((row) => Number(row.value) || row.count));
-                    const width = Math.max(4, ((Number(stage.value) || stage.count) / max) * 100);
-                    return (
-                      <div key={stage.code}>
-                        <div className="bi-bar-label"><span>{stage.label}</span><span>{stage.count} · {formatMoney(currency, stage.value)}</span></div>
-                        <div className="bar"><i style={{ width: `${width}%` }} /></div>
-                      </div>
-                    );
-                  })}
-                  <p className="small muted">Open pipeline {formatMoney(currency, business.pipeline.openValue)}. Won this year {formatMoney(currency, business.pipeline.wonValue)}.</p>
-                </div>
-              )}
-            </article>
+          <div className="bi-view-tabs" role="tablist" aria-label="Analysis views">
+            {VIEW_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={view === tab.id}
+                className={view === tab.id ? 'on' : ''}
+                onClick={() => setView(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
+          <p className="bi-crossfilter small muted">Charts update with the filters above. Open linked lists for record-level detail.</p>
 
-          <div className="bp-split">
-            <article className="crm-card">
-              <div className="bi-card-head"><h3>Quotation analysis</h3><Link className="crm-more" to="/dashboard/quotations">View quotations</Link></div>
-              {quotes.length === 0 ? <p className="muted">No quotation figures for this period, or quotations are outside your access.</p> : (
+          {view === 'executive' ? (
+            <div className="bi-viz-grid">
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Sales by month</h3><Link className="crm-more" to="/dashboard/opportunities?status=WON">Open</Link></div>
+                <p className="small muted">Every month in the financial year, including zero months.</p>
+                {!business.sales ? <p className="empty">Sales figures are outside your access.</p> : <SalesChart months={business.sales.months} currency={currency} />}
+              </article>
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Enquiry status mix</h3><Link className="crm-more" to="/dashboard/enquiries">Open</Link></div>
+                <p className="small muted">Distribution of enquiries received this year.</p>
+                {!business.enquiries ? <p className="empty">Enquiry figures are outside your access.</p> : (
+                  <DonutChart
+                    slices={enquirySlices}
+                    centerLabel="Received"
+                    centerValue={business.enquiries.received.toLocaleString('en-IN')}
+                  />
+                )}
+              </article>
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Sales & wins timeline</h3></div>
+                <p className="small muted">Planned sales booked trend with priced win count overlay.</p>
+                {!business.sales ? <p className="empty">Sales figures are outside your access.</p> : <AreaTimeline months={business.sales.months} currency={currency} />}
+              </article>
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Win / loss composition</h3></div>
+                <p className="small muted">Closed opportunities in the selected year.</p>
+                <DonutChart
+                  slices={winLossSlices}
+                  centerLabel="Closed"
+                  centerValue={((summary?.sales?.performance?.won ?? 0) + (summary?.sales?.performance?.lost ?? 0)).toLocaleString('en-IN')}
+                />
+                {conversion != null ? <p className="small muted">Conversion rate {conversion}% (won ÷ closed).</p> : null}
+              </article>
+            </div>
+          ) : null}
+
+          {view === 'pipeline' ? (
+            <div className="bi-viz-grid">
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Opportunity pipeline</h3><Link className="crm-more" to="/dashboard/opportunities">View</Link></div>
+                {!business.pipeline ? <p className="empty">Pipeline figures are outside your access.</p> : (
+                  <>
+                    <HBarChart rows={stageRows} valueLabel="Pipeline by stage" />
+                    <p className="small muted">Open pipeline {formatMoney(currency, business.pipeline.openValue)}. Won this year {formatMoney(currency, business.pipeline.wonValue)}.</p>
+                  </>
+                )}
+              </article>
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Enquiry funnel</h3><Link className="crm-more" to="/dashboard/enquiries">View</Link></div>
+                {!business.enquiries ? <p className="empty">Enquiry figures are outside your access.</p> : (
+                  <>
+                    <p className="bp-funnel-total"><strong>{business.enquiries.received.toLocaleString('en-IN')}</strong> received this year<span>{business.enquiries.conversionPercent == null ? 'No conversions yet' : `${business.enquiries.conversionPercent}% converted`}</span></p>
+                    <div className="bp-funnel">
+                      {FUNNEL.map((item) => {
+                        const count = business.enquiries![item.key];
+                        const max = Math.max(1, business.enquiries!.fresh, business.enquiries!.contacted, business.enquiries!.converted, business.enquiries!.lost);
+                        return (
+                          <div className="bp-funnel-row" key={item.key}>
+                            <div><strong>{item.label}</strong><span>{item.note}</span></div>
+                            <div className="bp-track" aria-hidden="true"><i style={{ width: `${count === 0 ? 0 : Math.max(6, (count / max) * 100)}%`, background: item.color }} /></div>
+                            <div className="bp-funnel-count"><strong>{count.toLocaleString('en-IN')}</strong></div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </article>
+            </div>
+          ) : null}
+
+          {view === 'quotations' ? (
+            <div className="bi-viz-grid">
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Quotation status distribution</h3><Link className="crm-more" to="/dashboard/quotations">View</Link></div>
+                {quotes.length === 0 ? <p className="muted">No quotation figures for this period, or quotations are outside your access.</p> : (
+                  <DonutChart
+                    slices={quoteSlices}
+                    centerLabel="Quotes"
+                    centerValue={quotes.reduce((sum, row) => sum + row.count, 0).toLocaleString('en-IN')}
+                  />
+                )}
+                <p className="small muted">Quotation value is commercial document value. It is not counted as sales booked.</p>
+              </article>
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Quotation value by status</h3></div>
                 <div className="crm-grid g3">
                   {['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACCEPTED'].map((status) => {
                     const row = quoteValue(status);
@@ -339,36 +595,47 @@ export function AnalysisDashboard() {
                     );
                   })}
                 </div>
-              )}
-              <p className="small muted">Quotation value is commercial document value. It is not counted as sales booked.</p>
-            </article>
-            <article className="crm-card">
-              <div className="bi-card-head"><h3>Team performance</h3></div>
-              {(summary?.sales?.openByOwner ?? []).length === 0 ? <p className="muted">No owner breakdown available for your access.</p> : (
-                <div className="tbl-wrap">
-                  <table>
-                    <thead><tr><th>Owner</th><th>Open deals</th><th>Pipeline value</th></tr></thead>
-                    <tbody>
-                      {(summary?.sales?.openByOwner ?? []).slice(0, 8).map((row) => (
-                        <tr key={row.owner}><td>{row.owner}</td><td>{row.count}</td><td>{formatMoney(currency, row.value)}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </article>
-          </div>
-
-          <section className="crm-card">
-            <div className="bi-card-head"><h3>Operational insights</h3></div>
-            <div className="crm-grid g4">
-              <div className="rh-mini"><span className="lbl"><Hourglass size={14} /> Overdue tasks</span><strong>{summary?.sales?.tasks?.overdue ?? business.overdueFollowUps ?? 0}</strong></div>
-              <div className="rh-mini"><span className="lbl"><AlertTriangle size={14} /> Overdue follow-ups</span><strong>{business.overdueFollowUps ?? 0}</strong></div>
-              <div className="rh-mini"><span className="lbl"><ClipboardCheck size={14} /> Pending approvals</span><strong>{business.pendingApprovals ?? 0}</strong></div>
-              <div className="rh-mini"><span className="lbl"><Inbox size={14} /> Open complaints</span><strong>{summary?.service?.open ?? '—'}</strong></div>
+              </article>
             </div>
-            {summary?.service?.resolutionAttainment != null ? <p className="small muted">Complaint resolution attainment {summary.service.resolutionAttainment}%.</p> : null}
-          </section>
+          ) : null}
+
+          {view === 'team' ? (
+            <div className="bi-viz-grid bi-viz-grid-wide">
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Open pipeline by owner</h3></div>
+                <HBarChart rows={ownerRows} valueLabel="Owner pipeline" />
+              </article>
+              <article className="crm-card bi-viz">
+                <div className="bi-card-head"><h3>Team detail</h3></div>
+                {(summary?.sales?.openByOwner ?? []).length === 0 ? <p className="muted">No owner breakdown available for your access.</p> : (
+                  <div className="tbl-wrap">
+                    <table>
+                      <thead><tr><th>Owner</th><th>Open deals</th><th>Pipeline value</th></tr></thead>
+                      <tbody>
+                        {(summary?.sales?.openByOwner ?? []).slice(0, 12).map((row) => (
+                          <tr key={row.owner}><td>{row.owner}</td><td>{row.count}</td><td>{formatMoney(currency, row.value)}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </article>
+            </div>
+          ) : null}
+
+          {view === 'ops' ? (
+            <section className="crm-card bi-viz">
+              <div className="bi-card-head"><h3>Operational insights</h3></div>
+              <div className="crm-grid g4">
+                <div className="rh-mini bi-kpi-warn"><span className="lbl"><Hourglass size={14} /> Overdue tasks</span><strong>{summary?.sales?.tasks?.overdue ?? business.overdueFollowUps ?? 0}</strong></div>
+                <div className="rh-mini bi-kpi-warn"><span className="lbl"><AlertTriangle size={14} /> Overdue follow-ups</span><strong>{business.overdueFollowUps ?? 0}</strong></div>
+                <div className="rh-mini bi-kpi-info"><span className="lbl"><ClipboardCheck size={14} /> Pending approvals</span><strong>{business.pendingApprovals ?? 0}</strong></div>
+                <div className="rh-mini"><span className="lbl"><Inbox size={14} /> Open complaints</span><strong>{summary?.service?.open ?? '—'}</strong></div>
+              </div>
+              {summary?.service?.resolutionAttainment != null ? <p className="small muted">Complaint resolution attainment {summary.service.resolutionAttainment}%.</p> : null}
+              <details className="bp-def"><summary>How sales are counted</summary><p>{business.definition}</p></details>
+            </section>
+          ) : null}
         </>
       ) : null}
     </div>

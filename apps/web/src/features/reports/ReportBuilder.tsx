@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Download, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { BarChart3, Columns3, Download, FileSpreadsheet, RefreshCw, Save, Settings2, Trash2 } from 'lucide-react';
 import { API_BASE_URL } from '../../constants';
 import { apiRequest } from '../../services/api';
 import { formatMoney } from '../../lib/money';
@@ -61,6 +61,13 @@ function cellValue(column: { id: string; type: string }, row: Record<string, unk
   return String(value);
 }
 
+function previewColumns(template: Template | null) {
+  if (!template) return [];
+  return template.defaultColumns
+    .map((id) => template.fields.find((field) => field.id === id)?.label)
+    .filter(Boolean) as string[];
+}
+
 export function ReportBuilder() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState('');
@@ -79,6 +86,7 @@ export function ReportBuilder() {
   const [saved, setSaved] = useState<Saved[]>([]);
   const [saveName, setSaveName] = useState('');
   const [notice, setNotice] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   useEffect(() => {
     apiRequest('/reports/builder/catalog')
@@ -104,6 +112,7 @@ export function ReportBuilder() {
     [catalog, category]
   );
   const template = catalog?.templates.find((item) => item.id === templateId) ?? null;
+  const expectedColumns = previewColumns(template);
 
   useEffect(() => {
     if (!template) return;
@@ -166,7 +175,7 @@ export function ReportBuilder() {
   };
 
   const toggleColumn = (id: string) => {
-    setColumns((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+    setColumns((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   };
 
   const exportCsv = async () => {
@@ -247,77 +256,108 @@ export function ReportBuilder() {
 
   return (
     <div className="rb">
-      <div className="crm-grid g2">
-        <section className="crm-card">
-          <h3>Report builder</h3>
-          <p className="small muted">Choose a template, apply filters, select columns, then generate a live report from authorized CRM records.</p>
-          <form className="form-stack" onSubmit={apply}>
-            <label className="crm-field">Category
-              <select value={category} onChange={(event) => {
-                setCategory(event.target.value);
-                const next = (catalog.templates.find((item) => item.category === event.target.value) ?? catalog.templates[0]);
-                if (next) setTemplateId(next.id);
-              }}>
-                {catalog.categories.map((item) => <option key={item} value={item}>{item}</option>)}
-              </select>
-            </label>
-            <label className="crm-field">Report type
-              <select value={templateId} onChange={(event) => setTemplateId(event.target.value)}>
-                {templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-            </label>
-            {template ? <p className="small muted">{template.description}</p> : null}
+      <form className="crm-card rb-slicers" onSubmit={apply}>
+        <div className="rb-slicer-head">
+          <div>
+            <h3>Report filters</h3>
+            <p className="small muted">Choose a report type and slice the live CRM records you are allowed to see.</p>
+          </div>
+          <div className="crm-row">
+            <button className="btn btn-primary" type="submit" disabled={loading || columns.length === 0}>
+              {loading ? 'Generating…' : 'Apply'}
+            </button>
+            <button className="icon-btn" type="button" aria-label="Clear filters" onClick={clearFilters}>
+              <RefreshCw size={14} />
+            </button>
+          </div>
+        </div>
 
-            <h4>Filters</h4>
-            <div className="crm-grid g2">
-              {template?.filters.map((filter) => {
-                if (filter.type === 'date') {
-                  const key = filter.id as 'from' | 'to';
-                  return (
-                    <label className="crm-field" key={filter.id}>{filter.label}
-                      <input type="date" value={filters[key]} onChange={(event) => setFilters((current) => ({ ...current, [key]: event.target.value }))} />
-                    </label>
-                  );
-                }
-                if (filter.type === 'select') {
-                  return (
-                    <label className="crm-field" key={filter.id}>{filter.label}
-                      <select value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))}>
-                        <option value="">All</option>
-                        {(filter.options ?? []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                      </select>
-                    </label>
-                  );
-                }
-                if (filter.type === 'account') {
-                  return <AccountSelect key={filter.id} label={filter.label} value={filters.accountId} onChange={(accountId) => setFilters((current) => ({ ...current, accountId }))} />;
-                }
-                if (filter.type === 'user') {
-                  return owners.length > 0
-                    ? <OwnerSelect key={filter.id} label={filter.label} value={filters.ownerId} owners={owners} onChange={(ownerId) => setFilters((current) => ({ ...current, ownerId }))} />
-                    : null;
-                }
-                if (filter.type === 'text') {
-                  return (
-                    <label className="crm-field" key={filter.id}>{filter.label}
-                      <input value={filters.text} onChange={(event) => setFilters((current) => ({ ...current, text: event.target.value }))} />
-                    </label>
-                  );
-                }
-                return null;
-              })}
-            </div>
-
-            <h4>Columns</h4>
-            <div className="rb-columns">
-              {template?.fields.map((field) => (
-                <label key={field.id}>
-                  <input type="checkbox" checked={columns.includes(field.id)} onChange={() => toggleColumn(field.id)} />
-                  {field.label}
+        <div className="rb-slicer-grid">
+          <label className="crm-field">Category
+            <select value={category} onChange={(event) => {
+              setCategory(event.target.value);
+              const next = catalog.templates.find((item) => item.category === event.target.value) ?? catalog.templates[0];
+              if (next) setTemplateId(next.id);
+            }}>
+              {catalog.categories.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          <label className="crm-field">Report type
+            <select value={templateId} onChange={(event) => setTemplateId(event.target.value)}>
+              {templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          {template?.filters.map((filter) => {
+            if (filter.type === 'date') {
+              const key = filter.id as 'from' | 'to';
+              return (
+                <label className="crm-field" key={filter.id}>{filter.label}
+                  <input type="date" value={filters[key]} onChange={(event) => setFilters((current) => ({ ...current, [key]: event.target.value }))} />
                 </label>
-              ))}
-            </div>
+              );
+            }
+            if (filter.type === 'select') {
+              return (
+                <label className="crm-field" key={filter.id}>{filter.label}
+                  <select value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))}>
+                    <option value="">All</option>
+                    {(filter.options ?? []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </label>
+              );
+            }
+            if (filter.type === 'account') {
+              return <AccountSelect key={filter.id} label={filter.label} value={filters.accountId} compact onChange={(accountId) => setFilters((current) => ({ ...current, accountId }))} />;
+            }
+            if (filter.type === 'user') {
+              return owners.length > 0
+                ? <OwnerSelect key={filter.id} label={filter.label} value={filters.ownerId} owners={owners} compact placeholder="All owners" onChange={(ownerId) => setFilters((current) => ({ ...current, ownerId }))} />
+                : null;
+            }
+            if (filter.type === 'text') {
+              return (
+                <label className="crm-field" key={filter.id}>{filter.label}
+                  <input value={filters.text} placeholder="Search…" onChange={(event) => setFilters((current) => ({ ...current, text: event.target.value }))} />
+                </label>
+              );
+            }
+            return null;
+          })}
+        </div>
 
+        {template ? (
+          <div className="rb-template-hint">
+            <FileSpreadsheet size={16} />
+            <div>
+              <strong>{template.name}</strong>
+              <span>{template.description}</span>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="rb-advanced-toggle">
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setShowAdvanced((open) => !open)}>
+            <Settings2 size={14} /> {showAdvanced ? 'Hide columns & sorting' : 'Columns, grouping & sorting'}
+          </button>
+          <div className="crm-row rb-save-inline">
+            <input value={saveName} placeholder="Save as…" aria-label="Saved report name" onChange={(event) => setSaveName(event.target.value)} />
+            <button className="btn btn-outline btn-sm" type="button" onClick={saveConfig} disabled={!templateId}><Save size={14} /> Save</button>
+          </div>
+        </div>
+
+        {showAdvanced ? (
+          <div className="rb-advanced">
+            <div>
+              <h4><Columns3 size={14} /> Columns</h4>
+              <div className="rb-columns">
+                {template?.fields.map((field) => (
+                  <label key={field.id}>
+                    <input type="checkbox" checked={columns.includes(field.id)} onChange={() => toggleColumn(field.id)} />
+                    {field.label}
+                  </label>
+                ))}
+              </div>
+            </div>
             <div className="crm-grid g2">
               <label className="crm-field">Group by
                 <select value={groupBy} onChange={(event) => setGroupBy(event.target.value)}>
@@ -337,91 +377,124 @@ export function ReportBuilder() {
                 </div>
               </label>
             </div>
-
-            <div className="crm-row">
-              <button className="btn btn-primary" type="submit" disabled={loading || columns.length === 0}>{loading ? 'Generating…' : 'Apply filters'}</button>
-              <button className="btn btn-outline" type="button" onClick={clearFilters}>Clear filters</button>
-              <button className="btn btn-outline" type="button" disabled={loading || !templateId} onClick={() => run(page)}><RefreshCw size={14} /> Refresh</button>
-            </div>
-          </form>
-        </section>
-
-        <section className="crm-card">
-          <h3>Saved reports</h3>
-          <p className="small muted">Saved items store configuration only. Opening them re-runs the live query.</p>
-          <div className="crm-row">
-            <label className="crm-field" style={{ flex: 1 }}>
-              <span>Name</span>
-              <input value={saveName} placeholder="e.g. FY sales by owner" onChange={(event) => setSaveName(event.target.value)} />
-            </label>
-            <button className="btn btn-outline" type="button" onClick={saveConfig} disabled={!templateId}><Save size={14} /> Save</button>
           </div>
-          {saved.length === 0 ? <p className="muted">No saved report configurations yet.</p> : (
-            <ul className="rb-saved">
+        ) : null}
+
+        {saved.length > 0 ? (
+          <div className="rb-saved-strip">
+            <span className="small muted">Saved</span>
+            <ul className="rb-saved-chips">
               {saved.map((item) => (
                 <li key={item.id}>
-                  <button type="button" className="linkish" onClick={() => openSaved(item)}>{item.name}</button>
-                  <button type="button" className="btn btn-outline btn-sm" aria-label={`Delete ${item.name}`} onClick={() => removeSaved(item.id)}><Trash2 size={14} /></button>
+                  <button type="button" onClick={() => openSaved(item)}>{item.name}</button>
+                  <button type="button" className="icon-btn" aria-label={`Delete ${item.name}`} onClick={() => removeSaved(item.id)}><Trash2 size={12} /></button>
                 </li>
               ))}
             </ul>
-          )}
-        </section>
-      </div>
+          </div>
+        ) : null}
+      </form>
 
       {notice ? <p className="small muted" role="status">{notice}</p> : null}
       {error ? <ErrorState message={error} onRetry={() => run(page)} /> : null}
-      {loading && !result ? <LoadingState /> : null}
 
-      {result ? (
-        <section className="crm-card" style={{ marginTop: 16 }}>
-          <div className="crm-head">
-            <div>
-              <h3>{result.template.name}</h3>
-              <p className="small muted">
-                {result.pagination.total.toLocaleString('en-IN')} records
-                {filters.from || filters.to ? ` · ${filters.from || '…'} to ${filters.to || '…'}` : ''}
-                {result.groupBy ? ` · Grouped by ${result.groupBy}` : ''}
-              </p>
-            </div>
-            <button className="btn btn-outline" type="button" onClick={exportCsv}><Download size={14} /> Export CSV</button>
+      <section className="crm-card rb-canvas">
+        <div className="rb-canvas-head">
+          <div>
+            <h3>{result?.template.name ?? template?.name ?? 'Report preview'}</h3>
+            <p className="small muted">
+              {result
+                ? `${result.pagination.total.toLocaleString('en-IN')} records${filters.from || filters.to ? ` · ${filters.from || '…'} to ${filters.to || '…'}` : ''}${result.groupBy ? ` · Grouped by ${result.groupBy}` : ''}`
+                : 'Apply filters to load live rows, totals, and exportable detail for this report type.'}
+            </p>
           </div>
-          <details className="bp-def"><summary>How this report is calculated</summary><p>{result.template.definition}</p></details>
-          {Object.keys(result.summary.totals).length > 0 ? (
-            <div className="crm-row" style={{ marginBottom: 12 }}>
-              {Object.entries(result.summary.totals).map(([key, value]) => (
-                <article className="crm-card kpi" key={key} style={{ minWidth: 180 }}>
-                  <span className="lbl">{key}</span>
-                  <span className="val">{formatMoney(result.currencyCode, value)}</span>
+          <div className="crm-row">
+            <button className="btn btn-outline btn-sm" type="button" disabled={loading || !templateId} onClick={() => run(page)}>
+              <RefreshCw size={14} /> Refresh
+            </button>
+            <button className="btn btn-outline btn-sm" type="button" disabled={!result} onClick={exportCsv}>
+              <Download size={14} /> Export CSV
+            </button>
+          </div>
+        </div>
+
+        {loading && !result ? <LoadingState /> : null}
+
+        {!loading && !result ? (
+          <div className="rb-empty">
+            <div className="rb-empty-icon"><BarChart3 size={28} /></div>
+            <h4>Select filters and click Apply to view this report</h4>
+            <p>
+              This canvas will show summary totals, a detail table, and CSV export for
+              {' '}<strong>{template?.name ?? 'the selected report'}</strong>.
+            </p>
+            {expectedColumns.length > 0 ? (
+              <div className="rb-preview-cols">
+                <span className="small muted">Columns you will see</span>
+                <div className="rb-col-chips">
+                  {expectedColumns.map((label) => <span key={label}>{label}</span>)}
+                </div>
+              </div>
+            ) : null}
+            {template ? (
+              <details className="bp-def">
+                <summary>How this report is calculated</summary>
+                <p>{template.definition}</p>
+              </details>
+            ) : null}
+          </div>
+        ) : null}
+
+        {result ? (
+          <>
+            <details className="bp-def"><summary>How this report is calculated</summary><p>{result.template.definition}</p></details>
+            {Object.keys(result.summary.totals).length > 0 ? (
+              <div className="rb-totals">
+                {Object.entries(result.summary.totals).map(([key, value]) => (
+                  <article className="rb-total" key={key}>
+                    <span className="lbl">{key}</span>
+                    <span className="val">{formatMoney(result.currencyCode, value)}</span>
+                  </article>
+                ))}
+                <article className="rb-total">
+                  <span className="lbl">Records</span>
+                  <span className="val">{result.summary.recordCount.toLocaleString('en-IN')}</span>
                 </article>
-              ))}
-            </div>
-          ) : null}
-          {result.rows.length === 0 ? <p className="empty">No records match these filters.</p> : (
-            <div className="tbl-wrap">
-              <table>
-                <thead>
-                  <tr>{result.columns.map((column) => <th key={column.id}>{column.label}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {result.rows.map((row, index) => (
-                    <tr key={String(row.id ?? index)}>
-                      {result.columns.map((column) => <td key={column.id}>{cellValue(column, row, result.currencyCode)}</td>)}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {result.pagination.totalPages > 1 ? (
-            <div className="crm-row" style={{ marginTop: 12 }}>
-              <button className="btn btn-outline" type="button" disabled={page <= 1 || loading} onClick={() => run(page - 1)}>Previous</button>
-              <span className="small muted">Page {result.pagination.page} of {result.pagination.totalPages}</span>
-              <button className="btn btn-outline" type="button" disabled={page >= result.pagination.totalPages || loading} onClick={() => run(page + 1)}>Next</button>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+              </div>
+            ) : (
+              <div className="rb-totals">
+                <article className="rb-total">
+                  <span className="lbl">Records</span>
+                  <span className="val">{result.summary.recordCount.toLocaleString('en-IN')}</span>
+                </article>
+              </div>
+            )}
+            {result.rows.length === 0 ? <p className="empty">No records match these filters.</p> : (
+              <div className="tbl-wrap">
+                <table>
+                  <thead>
+                    <tr>{result.columns.map((column) => <th key={column.id}>{column.label}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {result.rows.map((row, index) => (
+                      <tr key={String(row.id ?? index)}>
+                        {result.columns.map((column) => <td key={column.id}>{cellValue(column, row, result.currencyCode)}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {result.pagination.totalPages > 1 ? (
+              <div className="crm-row" style={{ marginTop: 12 }}>
+                <button className="btn btn-outline" type="button" disabled={page <= 1 || loading} onClick={() => run(page - 1)}>Previous</button>
+                <span className="small muted">Page {result.pagination.page} of {result.pagination.totalPages}</span>
+                <button className="btn btn-outline" type="button" disabled={page >= result.pagination.totalPages || loading} onClick={() => run(page + 1)}>Next</button>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </section>
     </div>
   );
 }
