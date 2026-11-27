@@ -520,7 +520,6 @@ export async function getTeamPerformance(actor: Actor, permissions: PermissionGr
     currencyCode,
     timezone,
     range: { from, to, preset, previousFrom, previousTo },
-    definition: 'Sales booked are opportunities marked won in the selected period. Pipeline is open opportunity expected value. Weighted forecast uses stage probability. Performance score balances wins, conversion, pipeline, activity, and overdue follow-ups. Period change compares against the immediately previous window of the same length.',
     team: {
       id: actor.teamId,
       memberCount: executives.length,

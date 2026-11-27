@@ -1,4 +1,4 @@
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   BadgeDollarSign, Building2, ClipboardCheck, FileText, Inbox, MapPin, Plus, RefreshCw, Target, Trophy
@@ -43,7 +43,6 @@ type SalesCard = {
   monthChangePercent: number | null;
 };
 type Business = {
-  definition: string;
   moneyReceived: null;
   currencyCode: string | null;
   financialYear: { startYear: number; from: string; to: string; label: string; years: number[] };
@@ -394,6 +393,15 @@ function Kpi({
   );
 }
 
+function customRangeValid(from: string, to: string) {
+  return Boolean(from && to && from <= to);
+}
+
+function orderedRange(from: string, to: string): { from: string; to: string } {
+  if (!from || !to) return { from, to };
+  return from <= to ? { from, to } : { from: to, to: from };
+}
+
 export function BusinessDashboard() {
   const { user } = useAuth();
   const [year, setYear] = useState<number | null>(null);
@@ -403,22 +411,47 @@ export function BusinessDashboard() {
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
 
+  const orderedCustom = orderedRange(customFrom, customTo);
+  const customOk = customRangeValid(orderedCustom.from, orderedCustom.to);
+
+  useEffect(() => {
+    if (customFrom && customTo && customFrom > customTo) {
+      setCustomFrom(customTo);
+      setCustomTo(customFrom);
+    }
+  }, [customFrom, customTo]);
+
   const endpoint = useMemo(() => {
     const params = new URLSearchParams();
-    const effectivePreset = preset === 'custom' && !(customFrom && customTo) ? 'financial_year' : preset;
+    // Never send an inverted custom range — that yields HTTP 400 and blanks the dashboard.
+    const effectivePreset = preset === 'custom' && !customOk ? 'financial_year' : preset;
     params.set('preset', effectivePreset);
     if (effectivePreset === 'financial_year' && year != null) params.set('year', String(year));
-    if (effectivePreset === 'custom' && customFrom && customTo) {
-      params.set('from', customFrom);
-      params.set('to', customTo);
+    if (effectivePreset === 'custom' && customOk) {
+      params.set('from', orderedCustom.from);
+      params.set('to', orderedCustom.to);
     }
     if (teamId) params.set('teamId', teamId);
     if (employeeId) params.set('employeeId', employeeId);
     return `/dashboard/executive?${params.toString()}`;
-  }, [preset, year, teamId, employeeId, customFrom, customTo]);
+  }, [preset, year, teamId, employeeId, orderedCustom.from, orderedCustom.to, customOk]);
 
   const { data, loading, error, reload } = useFetch<Executive>(endpoint);
   const business = data?.business;
+
+  function chooseYear(next: number) {
+    setYear(next);
+    setPreset('financial_year');
+  }
+
+  function choosePreset(next: string) {
+    setPreset(next);
+    if (next === 'custom' && data?.business?.financialYear) {
+      const bounds = data.business.financialYear;
+      setCustomFrom(customFrom || bounds.from);
+      setCustomTo(customTo || bounds.to);
+    }
+  }
   const currency = business?.currencyCode ?? data?.currencyCode ?? null;
   const showSkeleton = loading && !data;
   const filters = data?.filters;
@@ -496,10 +529,24 @@ export function BusinessDashboard() {
               />
             </div>
           ) : null}
+          {business ? (
+            <label className="bp-year">
+              Financial year
+              <select
+                aria-label="Financial year"
+                value={year ?? business.financialYear.startYear}
+                onChange={(event) => chooseYear(Number(event.target.value))}
+              >
+                {business.financialYear.years.map((start) => (
+                  <option key={start} value={start}>April {start} – March {start + 1}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label className="bp-year">
             Period
-            <select aria-label="Date period" value={preset} onChange={(event) => setPreset(event.target.value)}>
-              <option value="financial_year">Financial year</option>
+            <select aria-label="Date period" value={preset} onChange={(event) => choosePreset(event.target.value)}>
+              <option value="financial_year">Whole financial year</option>
               <option value="this_month">This month</option>
               <option value="last_month">Last month</option>
               <option value="30d">Last 30 days</option>
@@ -507,28 +554,46 @@ export function BusinessDashboard() {
               <option value="custom">Custom range</option>
             </select>
           </label>
-          {preset === 'financial_year' && business ? (
-            <label className="bp-year">
-              Financial year
-              <select aria-label="Financial year" value={year ?? business.financialYear.startYear} onChange={(event) => setYear(Number(event.target.value))}>
-                {business.financialYear.years.map((start) => <option key={start} value={start}>April {start} – March {start + 1}</option>)}
-              </select>
-            </label>
-          ) : null}
           {preset === 'custom' ? (
             <>
               <label className="bp-year">
                 From
-                <input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} />
+                <input
+                  type="date"
+                  value={orderedCustom.from}
+                  max={orderedCustom.to || undefined}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    const ordered = orderedRange(next, customTo || next);
+                    setCustomFrom(ordered.from);
+                    setCustomTo(ordered.to);
+                  }}
+                />
               </label>
               <label className="bp-year">
                 To
-                <input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} />
+                <input
+                  type="date"
+                  value={orderedCustom.to}
+                  min={orderedCustom.from || undefined}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    const ordered = orderedRange(customFrom || next, next);
+                    setCustomFrom(ordered.from);
+                    setCustomTo(ordered.to);
+                  }}
+                />
               </label>
             </>
           ) : null}
         </div>
-        {business ? <p className="small muted">{business.financialYear.label}. Figures refresh from records you are allowed to see.</p> : null}
+        {business ? (
+          <p className="small muted">
+            {preset === 'custom' && customOk
+              ? `${orderedCustom.from} to ${orderedCustom.to}. Figures refresh from records you are allowed to see.`
+              : `${business.financialYear.label}. Use the year picker to switch between the last three financial years.`}
+          </p>
+        ) : null}
       </section>
 
       {error && (
@@ -640,10 +705,6 @@ export function BusinessDashboard() {
             {business.sales && business.sales.otherCurrencies.length > 0 ? (
               <p className="small muted">Not included above: {business.sales.otherCurrencies.map((row) => `${formatMoney(row.currencyCode, row.value)}`).join(', ')}. Those amounts stay in the currency they were saved in.</p>
             ) : null}
-            <details className="bp-def">
-              <summary>How sales are counted</summary>
-              <p>{business.definition}</p>
-            </details>
           </section>
 
           <section className="bp-split">

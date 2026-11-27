@@ -23,8 +23,6 @@ export type ExecutiveQuery = {
   employeeId?: string | null;
 };
 
-export const SALES_BOOKED_DEFINITION = 'Sales booked are opportunities marked won. The month is the close date in the organization timezone. The amount is the opportunity expected value stored in the organization currency. Open deals, lost deals, and won deals with no amount are excluded. Quotation totals are not included. Collected payments are not recorded in this CRM.';
-
 function isPreset(value: string): value is Preset {
   return (PRESETS as readonly string[]).includes(value);
 }
@@ -472,7 +470,9 @@ async function getBusiness(actor: Actor, permissions: PermissionGrant[], timezon
     );
     const current = financialYearStart(today);
     const found = result.rows.map((row) => Number(row.start_year)).filter((year) => year >= 2000 && year <= current);
-    return [...new Set([current, startYear, ...found])].sort((left, right) => right - left);
+    // Always offer the current FY plus the prior two so three years of history are selectable.
+    const recent = [current, current - 1, current - 2].filter((year) => year >= 2000);
+    return [...new Set([...recent, startYear, ...found])].sort((left, right) => right - left);
   };
 
   const [sales, enquiryFunnel, pipelineRows, counts, yearOptions] = await Promise.all([monthly(), enquiries(), pipeline(), snapshots(), years()]);
@@ -506,7 +506,6 @@ async function getBusiness(actor: Actor, permissions: PermissionGrant[], timezon
     highlights.push({ tone: 'warn', text: `${counts.pendingApprovals.toLocaleString('en-IN')} quotations are awaiting approval.` });
   }
   return {
-    definition: SALES_BOOKED_DEFINITION,
     moneyReceived: null,
     currencyCode,
     financialYear: { startYear, ...bounds, label: `April ${startYear} – March ${startYear + 1}`, years: yearOptions },

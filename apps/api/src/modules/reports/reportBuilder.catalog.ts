@@ -20,7 +20,6 @@ export type ReportTemplate = {
   name: string;
   description: string;
   permission: string;
-  definition: string;
   fields: ReportField[];
   defaultColumns: string[];
   filters: ReportFilterDef[];
@@ -54,9 +53,6 @@ const QUOTE_STATUS = [
   { value: 'EXPIRED', label: 'Expired' }
 ];
 
-export const SALES_BOOKED_NOTE =
-  'Sales booked are won opportunities. The amount is the opportunity expected value in the organization currency. Quotation totals, open pipeline value, and payments are not counted as sales.';
-
 export const REPORT_TEMPLATES: ReportTemplate[] = [
   {
     id: 'sales_booked',
@@ -64,7 +60,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Monthly Sales Report',
     description: 'Won opportunities in the selected period, with sales booked amounts.',
     permission: 'opportunities.read',
-    definition: SALES_BOOKED_NOTE,
     fields: [
       { id: 'opportunityNo', label: 'Opportunity ID', type: 'text' },
       { id: 'title', label: 'Opportunity', type: 'text' },
@@ -95,7 +90,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Opportunity Pipeline Report',
     description: 'Open opportunities by stage, owner and expected value.',
     permission: 'opportunities.read',
-    definition: 'Open opportunity expected value is pipeline potential, not realized sales.',
     fields: [
       { id: 'opportunityNo', label: 'Opportunity ID', type: 'text' },
       { id: 'title', label: 'Opportunity', type: 'text' },
@@ -130,7 +124,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Won and Lost Opportunities',
     description: 'Closed opportunities with expected value and closure details.',
     permission: 'opportunities.read',
-    definition: 'Won amounts use opportunity expected value. Lost amounts are lost potential, not cash outflow.',
     fields: [
       { id: 'opportunityNo', label: 'Opportunity ID', type: 'text' },
       { id: 'title', label: 'Opportunity', type: 'text' },
@@ -167,7 +160,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Enquiry Conversion Report',
     description: 'Enquiries received in the period with status and source.',
     permission: 'enquiries.read',
-    definition: 'Converted means an opportunity was created. It is not a won sale.',
     fields: [
       { id: 'enquiryNo', label: 'Enquiry ID', type: 'text' },
       { id: 'title', label: 'Title', type: 'text' },
@@ -202,7 +194,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Quotation Approval Report',
     description: 'Quotations with commercial totals by approval status.',
     permission: 'quotations.read',
-    definition: 'Quotation value is commercial document value. It is not sales booked unless a related opportunity is won.',
     fields: [
       { id: 'quotationNo', label: 'Quotation ID', type: 'text' },
       { id: 'accountName', label: 'Account', type: 'text' },
@@ -234,7 +225,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Task and Follow-up Report',
     description: 'Tasks and follow-ups with due dates and completion status.',
     permission: 'tasks.read',
-    definition: 'Overdue means open or in-progress tasks past their due time.',
     fields: [
       { id: 'title', label: 'Task', type: 'text' },
       { id: 'status', label: 'Status', type: 'status' },
@@ -271,7 +261,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Visit and Activity Report',
     description: 'Completed visits and logged activities.',
     permission: 'visits.read',
-    definition: 'Visit counts use completed visits. Activity rows are logged CRM activities.',
     fields: [
       { id: 'kind', label: 'Record type', type: 'text' },
       { id: 'subject', label: 'Subject', type: 'text' },
@@ -300,7 +289,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Complaint Performance Report',
     description: 'Service requests with status, priority and assignee.',
     permission: 'complaints.read',
-    definition: 'Uses complaint records you are allowed to see. SLA figures remain on the analysis dashboard service section when available.',
     fields: [
       { id: 'complaintNo', label: 'Complaint ID', type: 'text' },
       { id: 'subject', label: 'Subject', type: 'text' },
@@ -339,7 +327,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Employee Performance Report',
     description: 'Enquiries, opportunities and sales booked by sales owner.',
     permission: 'opportunities.read',
-    definition: `${SALES_BOOKED_NOTE} Conversion is won opportunities divided by closed opportunities in the period.`,
     fields: [
       { id: 'ownerName', label: 'Employee', type: 'text' },
       { id: 'enquiries', label: 'Enquiries handled', type: 'number', aggregations: ['sum'] },
@@ -365,7 +352,6 @@ export const REPORT_TEMPLATES: ReportTemplate[] = [
     name: 'Account Performance Report',
     description: 'Accounts with owner, city and lifecycle details.',
     permission: 'accounts.read',
-    definition: 'Lists accounts in your access scope. Open opportunity value is pipeline potential.',
     fields: [
       { id: 'accountCode', label: 'Account ID', type: 'text' },
       { id: 'displayName', label: 'Account', type: 'text' },

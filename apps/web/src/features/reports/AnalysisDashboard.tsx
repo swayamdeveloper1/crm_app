@@ -16,7 +16,6 @@ type EnquiryFunnel = {
   conversionPercent: number | null; currentMonth: number; previousMonth: number;
 };
 type Business = {
-  definition: string;
   moneyReceived: null;
   currencyCode: string | null;
   financialYear: { startYear: number; from: string; to: string; label: string; years: number[] };
@@ -698,7 +697,6 @@ export function AnalysisDashboard() {
                 <div className="rh-mini"><span className="lbl"><Inbox size={14} /> Open complaints</span><strong>{summary?.service?.open ?? '—'}</strong></div>
               </div>
               {summary?.service?.resolutionAttainment != null ? <p className="small muted">Complaint resolution attainment {summary.service.resolutionAttainment}%.</p> : null}
-              <details className="bp-def"><summary>How sales are counted</summary><p>{business.definition}</p></details>
             </section>
           ) : null}
         </>

@@ -64,7 +64,6 @@ type TeamPerformanceData = {
   currencyCode: string | null;
   timezone: string;
   range: { from: string; to: string; preset: string; previousFrom: string; previousTo: string };
-  definition: string;
   team: { id: string | null; memberCount: number; executiveCount: number };
   insights: {
     topPerformer: { userId: string; name: string; performanceScore: number; wonValue: string } | null;
@@ -910,11 +909,6 @@ export function TeamPerformance() {
           </div>
         </section>
       ) : null}
-
-      <details className="bp-def">
-        <summary>How performance is calculated</summary>
-        <p>{data.definition}</p>
-      </details>
     </div>
   );
 }

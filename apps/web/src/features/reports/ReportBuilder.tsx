@@ -13,7 +13,6 @@ type Template = {
   category: string;
   name: string;
   description: string;
-  definition: string;
   fields: Field[];
   defaultColumns: string[];
   filters: FilterDef[];
@@ -23,7 +22,7 @@ type Template = {
 
 type Catalog = { categories: string[]; templates: Template[] };
 type RunResult = {
-  template: { id: string; name: string; category: string; definition: string };
+  template: { id: string; name: string; category: string };
   currencyCode: string | null;
   columns: Array<{ id: string; label: string; type: string }>;
   filters: Record<string, string | null>;
@@ -435,18 +434,11 @@ export function ReportBuilder({ exportSignal = 0 }: { exportSignal?: number }) {
                 </div>
               </div>
             ) : null}
-            {template ? (
-              <details className="bp-def">
-                <summary>How this report is calculated</summary>
-                <p>{template.definition}</p>
-              </details>
-            ) : null}
           </div>
         ) : null}
 
         {result ? (
           <>
-            <details className="bp-def"><summary>How this report is calculated</summary><p>{result.template.definition}</p></details>
             {Object.keys(result.summary.totals).length > 0 ? (
               <div className="rb-totals">
                 {Object.entries(result.summary.totals).map(([key, value]) => (

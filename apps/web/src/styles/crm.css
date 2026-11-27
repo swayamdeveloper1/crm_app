@@ -466,9 +466,6 @@ button.rp-module-head:hover { background: var(--surface); }
 .bp-tip.quiet { background: #f8fafc; color: #64748b; border: 1px dashed #cbd5e1; }
 .bp-insight { margin-top: 12px; padding: 14px 16px; border-radius: 12px; background: #f3f7f8; color: #0f2c4c; font-weight: 650; line-height: 1.45; }
 :root[data-theme='dark'] .bp-insight { background: rgba(15, 76, 92, 0.35); color: #e7f2f4; }
-.bp-def { margin-top: 10px; color: var(--text-muted); font-size: 13px; }
-.bp-def summary { cursor: pointer; font-weight: 700; color: #0f4c5c; }
-.bp-def p { margin-top: 8px; max-width: 860px; line-height: 1.5; }
 .bp-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 .bp-funnel { display: grid; gap: 14px; margin-top: 8px; }
 .bp-funnel-total { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }

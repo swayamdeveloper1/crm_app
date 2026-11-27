@@ -15,6 +15,7 @@
     "reset:dev": "tsx src/db/resetDevBusiness.ts",
     "seed:synthetic": "tsx src/db/seedSynthetic.ts",
     "seed:synthetic:replace": "tsx src/db/seedSynthetic.ts --replace",
+    "seed:synthetic:live": "tsx src/db/seedSynthetic.ts --live --replace",
     "lint": "eslint src/"
   },
   "dependencies": {

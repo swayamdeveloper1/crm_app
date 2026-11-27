@@ -514,7 +514,7 @@ export async function runReport(actor: Actor, grants: PermissionGrant[], input: 
     : columns;
 
   return {
-    template: { id: template.id, name: template.name, category: template.category, definition: template.definition },
+    template: { id: template.id, name: template.name, category: template.category },
     currencyCode,
     columns: visibleColumns.map((id) => {
       const field = template.fields.find((item) => item.id === id);
@@ -643,7 +643,7 @@ async function runEmployeePerformance(
   const salesTotal = rows.reduce((sum, row) => sum + Number(row.salesBooked ?? 0), 0);
 
   return {
-    template: { id: template.id, name: template.name, category: template.category, definition: template.definition },
+    template: { id: template.id, name: template.name, category: template.category },
     currencyCode,
     columns: columns.map((id) => {
       const field = template.fields.find((item) => item.id === id);
@@ -720,7 +720,7 @@ async function runVisitsActivities(
   const rows = merged.slice((page - 1) * pageSize, page * pageSize);
 
   return {
-    template: { id: template.id, name: template.name, category: template.category, definition: template.definition },
+    template: { id: template.id, name: template.name, category: template.category },
     currencyCode: null,
     columns: columns.map((id) => {
       const field = template.fields.find((item) => item.id === id);
@@ -756,8 +756,7 @@ export async function exportCsv(actor: Actor, grants: PermissionGrant[], input: 
   }
   return {
     filename: `${result.template.id}-${new Date().toISOString().slice(0, 10)}.csv`,
-    content: lines.join('\n'),
-    definition: result.template.definition
+    content: lines.join('\n')
   };
 }
 

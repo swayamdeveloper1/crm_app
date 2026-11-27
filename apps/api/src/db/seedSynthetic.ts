@@ -1,5 +1,6 @@
 import path from 'path';
 import dotenv from 'dotenv';
+import bcrypt from 'bcryptjs';
 import { Client } from 'pg';
 import { assertConnectedCrmDev, assertLocalCrmDevUrl } from './devDatabaseGuard';
 
@@ -27,8 +28,20 @@ const VOLUME = {
 } as const;
 
 const YEARS = 3;
-const MARKER = 'synth volume seed v3';
+const MARKER = 'synth volume seed v5';
 const REPLACE = process.argv.includes('--replace');
+const LIVE = process.argv.includes('--live');
+/** Minimum won deals placed into each financial year so the year picker has charts. */
+const WINS_PER_FY = 8;
+
+/** Extra sales executives on the manager's team (existing SALES_EXECUTIVE role only — no role edits). */
+const EXTRA_SALES_EXECS = [
+  { email: 'sales2@swayam.com', name: 'Sales2', password: 'Sales2@12345', login: 'sales2' },
+  { email: 'sales3@swayam.com', name: 'Sales3', password: 'Sales3@12345', login: 'sales3' },
+  { email: 'sales4@swayam.com', name: 'Sales4', password: 'Sales4@12345', login: 'sales4' }
+] as const;
+
+type OwnerRef = { id: string; team_id: string | null };
 
 type Lifecycle = 'PROSPECT' | 'QUALIFIED' | 'CUSTOMER' | 'INACTIVE';
 type EnquiryStatus = 'NEW' | 'ASSIGNED' | 'CONTACTED' | 'QUALIFIED' | 'NOT_QUALIFIED' | 'CONVERTED' | 'CLOSED';
@@ -185,6 +198,60 @@ async function ensureOrganizationProfile(client: Client, adminId: string): Promi
   return 'INR';
 }
 
+/** Creates/updates sales2–sales4 with the existing SALES_EXECUTIVE role on the manager's team. Does not alter role definitions. */
+async function ensureExtraSalesExecutives(client: Client, manager: OwnerRef): Promise<OwnerRef[]> {
+  if (!manager.team_id) throw new Error('Synthetic seed stopped. Manager has no team for sales executives.');
+  const role = await one<{ id: string }>(client, `SELECT id FROM roles WHERE code = 'SALES_EXECUTIVE'`);
+  const executives: OwnerRef[] = [];
+  for (const exec of EXTRA_SALES_EXECS) {
+    const passwordHash = await bcrypt.hash(exec.password, 10);
+    const user = await one<{ id: string }>(client, `
+      INSERT INTO users (full_name, email, login_name, password_hash, is_active, team_id, manager_user_id)
+      VALUES ($1, $2, $3, $4, TRUE, $5, $6)
+      ON CONFLICT (email) DO UPDATE
+      SET full_name = EXCLUDED.full_name,
+          login_name = EXCLUDED.login_name,
+          password_hash = EXCLUDED.password_hash,
+          is_active = TRUE,
+          team_id = EXCLUDED.team_id,
+          manager_user_id = EXCLUDED.manager_user_id,
+          updated_at = CURRENT_TIMESTAMP
+      RETURNING id
+    `, [exec.name, exec.email, exec.login, passwordHash, manager.team_id, manager.id]);
+    await client.query('DELETE FROM user_roles WHERE user_id = $1', [user.id]);
+    await client.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [user.id, role.id]);
+    await client.query(
+      `INSERT INTO team_members (team_id, user_id) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET team_id = EXCLUDED.team_id`,
+      [manager.team_id, user.id]
+    );
+    executives.push({ id: user.id, team_id: manager.team_id });
+  }
+  return executives;
+}
+
+function resolveSeedTarget(): { connectionString: string; databaseLabel: string; requireCrmDev: boolean } {
+  if (!LIVE) {
+    const url = assertLocalCrmDevUrl();
+    return { connectionString: url.toString(), databaseLabel: 'crm_dev', requireCrmDev: true };
+  }
+  if (process.env.CONFIRM_LIVE_SEED !== 'YES') {
+    throw new Error('Live seed refused. Set CONFIRM_LIVE_SEED=YES and pass --live --replace.');
+  }
+  const raw = process.env.LIVE_DATABASE_URL || '';
+  if (!raw) throw new Error('Live seed refused. Set LIVE_DATABASE_URL to the Supabase/Postgres origin URL.');
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('Live seed refused. LIVE_DATABASE_URL is not a valid connection string.');
+  }
+  if (!url.hostname.includes('supabase.co') && !url.hostname.includes('swayam')) {
+    throw new Error('Live seed refused. LIVE_DATABASE_URL host is not an approved live CRM database.');
+  }
+  return { connectionString: url.toString(), databaseLabel: url.pathname.replace(/^\//, '') || 'postgres', requireCrmDev: false };
+}
+
 async function clearBusiness(client: Client): Promise<void> {
   const order = [
     'saved_reports',
@@ -301,11 +368,15 @@ function priceLines(
 }
 
 async function seed(): Promise<void> {
-  const url = assertLocalCrmDevUrl();
-  const client = new Client({ connectionString: url.toString() });
+  const target = resolveSeedTarget();
+  const client = new Client({
+    connectionString: target.connectionString,
+    // Supabase pooler/origin presents a chain Node does not trust by default.
+    ...(LIVE ? { ssl: { rejectUnauthorized: false } } : {})
+  });
   await client.connect();
   try {
-    await assertConnectedCrmDev(client);
+    if (target.requireCrmDev) await assertConnectedCrmDev(client);
 
     const existing = await client.query<{ n: number; synth: number }>(`
       SELECT COUNT(*)::int AS n,
@@ -321,8 +392,13 @@ async function seed(): Promise<void> {
       return;
     }
     if (!REPLACE && existing.rows[0].n > 0) {
-      throw new Error('Synthetic seed stopped. crm_dev already has business accounts. Re-run with --replace to wipe business data and rebuild.');
+      throw new Error('Synthetic seed stopped. Database already has business accounts. Re-run with --replace to wipe business data and rebuild.');
     }
+
+    const manager = await one<{ id: string; team_id: string | null }>(client, `SELECT id, team_id FROM users WHERE email = 'manager@swayam.com' AND is_active = TRUE`);
+    if (!manager.team_id) throw new Error('Synthetic seed stopped. The sales manager has no preserved team.');
+    // Ensure extra executives before the user/role fingerprint so the seed does not look like it mutated roles.
+    const extraExecs = await ensureExtraSalesExecutives(client, manager);
 
     const beforeUsers = await client.query<{ signature: string }>(`
       SELECT md5(string_agg(u.id::text || '|' || u.email || '|' || u.password_hash || '|' || COALESCE((SELECT string_agg(ur.role_id::text, ',' ORDER BY ur.role_id) FROM user_roles ur WHERE ur.user_id = u.id), ''), E'\n' ORDER BY u.id)) AS signature
@@ -343,10 +419,12 @@ async function seed(): Promise<void> {
     if (REPLACE) await clearBusiness(client);
 
     const sales = await one<{ id: string; team_id: string | null }>(client, `SELECT id, team_id FROM users WHERE email = 'sales1@swayam.com' AND is_active = TRUE`);
-    const manager = await one<{ id: string; team_id: string | null }>(client, `SELECT id, team_id FROM users WHERE email = 'manager@swayam.com' AND is_active = TRUE`);
     const engineer = await one<{ id: string; team_id: string | null }>(client, `SELECT id, team_id FROM users WHERE email = 'engineer@swayam.com' AND is_active = TRUE`);
     const admin = await one<{ id: string }>(client, `SELECT id FROM users WHERE email = 'admin@swayam.com' AND is_active = TRUE`);
-    if (!sales.team_id || !manager.team_id) throw new Error('Synthetic seed stopped. The sales users have no preserved team.');
+    if (!sales.team_id) throw new Error('Synthetic seed stopped. sales1 has no preserved team.');
+    // Four sales executives total — each owns a share of the synthetic pipeline for manager reviews.
+    const executives: OwnerRef[] = [sales, ...extraExecs];
+    if (executives.length < 4) throw new Error('Synthetic seed stopped. Expected four sales executives.');
 
     const currency = await ensureOrganizationProfile(client, admin.id);
     const terms = (await one<{ id: string }>(client, `SELECT id FROM quotation_terms WHERE code = 'STANDARD'`)).id;
@@ -381,7 +459,7 @@ async function seed(): Promise<void> {
       opportunityId: string | null;
       complaintId: string | null;
       quoteId: string | null;
-      owner: { id: string; team_id: string | null };
+      owner: OwnerRef;
       city: string;
       when: Date;
       lifecycle: Lifecycle;
@@ -396,7 +474,8 @@ async function seed(): Promise<void> {
       const industry = INDUSTRIES[i % INDUSTRIES.length];
       const city = CITIES[i % CITIES.length];
       const lifecycle = LIFECYCLES[i % LIFECYCLES.length];
-      const owner = i % 3 === 0 ? manager : sales;
+      // Round-robin across sales1–sales4 so each executive has their own book for manager performance.
+      const owner = executives[i % executives.length];
       const name = `${COMPANY_PREFIX[i % COMPANY_PREFIX.length]} ${COMPANY_SUFFIX[i % COMPANY_SUFFIX.length]} ${i + 1}`;
       const industryRow = await one<{ id: string; label: string }>(client, 'SELECT id, label FROM industries WHERE code = $1', [industry[0]]);
       const accountType = lifecycle === 'CUSTOMER' || lifecycle === 'INACTIVE' ? customerType : prospectType;
@@ -534,15 +613,38 @@ async function seed(): Promise<void> {
       row.enquiryId = enquiry.id;
     }
 
+    // Financial-year anchors so each selectable year has real won sales (India FY = Apr–Mar).
+    const currentFyStart = (() => {
+      const y = end.getUTCFullYear();
+      const m = end.getUTCMonth() + 1;
+      return m >= 4 ? y : y - 1;
+    })();
+    const winSlots: Date[] = [];
+    for (let fyOffset = YEARS - 1; fyOffset >= 0; fyOffset -= 1) {
+      const fyStart = currentFyStart - fyOffset;
+      for (let w = 0; w < WINS_PER_FY; w += 1) {
+        // Spread wins across Apr–Mar of that FY (months 0..11 → Apr..Mar).
+        const monthOffset = Math.floor((w / WINS_PER_FY) * 12);
+        const month = ((3 + monthOffset) % 12) + 1; // 4..12, then 1..3
+        const year = month >= 4 ? fyStart : fyStart + 1;
+        const day = rng.int(5, 25);
+        winSlots.push(new Date(Date.UTC(year, month - 1, day, rng.int(10, 17), 0, 0)));
+      }
+    }
+    let winCursor = 0;
+
     // Opportunities for first VOLUME.opportunities (linked to converted enquiries)
     for (let i = 0; i < VOLUME.opportunities; i += 1) {
       const row = rows[i];
       if (!row.projectId) throw new Error(`Opportunity ${i} needs a project.`);
-      // Keep LOST rare so enough open/won deals can carry 50+ quotations.
-      const stage: Stage = i % 12 === 0 ? 'LOST' : i % 5 === 0 ? 'WON' : OPEN_STAGES[i % OPEN_STAGES.length];
+      // Prefer scheduled FY wins first; keep a few LOST; remainder stay open for pipeline.
+      let stage: Stage;
+      if (winCursor < winSlots.length) stage = 'WON';
+      else if (i % 11 === 0) stage = 'LOST';
+      else stage = OPEN_STAGES[i % OPEN_STAGES.length];
       const terminal = stage === 'WON' || stage === 'LOST';
-      const created = addDays(row.when, rng.int(15, 45));
-      const closed = addDays(created, rng.int(20, 120));
+      const closed = stage === 'WON' ? winSlots[winCursor++] : addDays(row.when, rng.int(40, 140));
+      const created = addDays(closed, -rng.int(20, 75));
       const opportunity = await one<{ id: string }>(client, `
         INSERT INTO opportunities (
           opportunity_no, enquiry_id, account_id, contact_id, project_id, title, title_key, description,
@@ -588,6 +690,9 @@ async function seed(): Promise<void> {
         `UPDATE enquiries SET status = 'CONVERTED', converted_at = $2::timestamptz, opportunity_id = $3, next_follow_up_at = NULL, updated_at = $2::timestamptz WHERE id = $1`,
         [row.enquiryId, isoTs(created), opportunity.id]
       );
+    }
+    if (winCursor < winSlots.length) {
+      throw new Error(`Synthetic seed needs at least ${winSlots.length} opportunities to place FY wins; only placed ${winCursor}.`);
     }
 
     // Quotations for non-LOST opportunities (with extra revisions until volume is met)
@@ -750,7 +855,7 @@ async function seed(): Promise<void> {
       const row = rows[i];
       const type = VISIT_TYPES[i % VISIT_TYPES.length];
       const status = VISIT_STATUSES[i % VISIT_STATUSES.length];
-      const who = type === 'COMPLAINT' || type === 'TECHNICAL' ? engineer : i % 5 === 0 ? manager : sales;
+      const who = type === 'COMPLAINT' || type === 'TECHNICAL' ? engineer : i % 5 === 0 ? manager : executives[i % executives.length];
       const planned = addDays(row.when, rng.int(10, 250));
       await client.query(`
         INSERT INTO visits (
@@ -953,7 +1058,13 @@ async function seed(): Promise<void> {
     for (let i = 0; i < VOLUME.notifications; i += 1) {
       const row = rows[i % rows.length];
       const kind = kinds[i % kinds.length];
-      const user = kind[0].startsWith('complaint') ? engineer.id : kind[0].startsWith('quotation') ? admin.id : i % 2 === 0 ? sales.id : manager.id;
+      const user = kind[0].startsWith('complaint')
+        ? engineer.id
+        : kind[0].startsWith('quotation')
+          ? admin.id
+          : i % 5 === 0
+            ? manager.id
+            : executives[i % executives.length].id;
       let entityId = row.id;
       if (kind[1] === 'task' && taskIds[i % taskIds.length]) entityId = taskIds[i % taskIds.length].id;
       else if (kind[1] === 'enquiry') entityId = row.enquiryId;
@@ -964,7 +1075,7 @@ async function seed(): Promise<void> {
 
     // Saved reports
     for (let i = 0; i < VOLUME.savedReports; i += 1) {
-      const owner = i % 3 === 0 ? admin.id : i % 3 === 1 ? manager.id : sales.id;
+      const owner = i % 5 === 0 ? admin.id : i % 5 === 1 ? manager.id : executives[i % executives.length].id;
       const template = REPORT_TEMPLATES[i % REPORT_TEMPLATES.length];
       const from = isoDate(addDays(start, (i * 20) % spanDays));
       const to = isoDate(addDays(start, Math.min(spanDays, ((i * 20) % spanDays) + 90)));
@@ -983,7 +1094,14 @@ async function seed(): Promise<void> {
     await client.query(
       `INSERT INTO audit_logs (actor_user_id, action, entity_type, metadata, created_at)
        VALUES ($1, 'business.seed', 'database', $2::jsonb, CURRENT_TIMESTAMP)`,
-      [admin.id, JSON.stringify({ database: 'crm_dev', marker: MARKER, years: YEARS, accounts: VOLUME.accounts })]
+      [admin.id, JSON.stringify({
+        database: target.databaseLabel,
+        marker: MARKER,
+        years: YEARS,
+        accounts: VOLUME.accounts,
+        salesExecutives: executives.length,
+        live: LIVE
+      })]
     );
 
     const checks: Array<[string, string]> = [
@@ -1056,9 +1174,11 @@ async function seed(): Promise<void> {
 
     await client.query('COMMIT');
     console.log(JSON.stringify({
-      database: 'crm_dev',
+      database: target.databaseLabel,
+      live: LIVE,
       marker: MARKER,
       years: YEARS,
+      salesExecutives: executives.length,
       enquiryDateSpan: dateSpan,
       counts: Object.fromEntries(counts.rows.map((row) => [row.table_name, row.n]))
     }, null, 2));
