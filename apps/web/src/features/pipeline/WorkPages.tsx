@@ -1,7 +1,7 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { recordPath } from '../crm/NotificationCenter';
-import { apiBinary, apiRequest } from '../../services/api';
+import { apiMultipart, apiRequest } from '../../services/api';
 import { OptionSelect } from '../../components/forms/LinkedSelects';
 import { ConfirmDialog } from '../../components/crm/ConfirmDialog';
 import { DataTable } from '../../components/crm/DataTable';
@@ -236,12 +236,11 @@ export function ProductsPage() {
 }
 
 async function uploadProductFile(productId: string, file: File) {
-  await apiBinary('/documents', await file.arrayBuffer(), {
-    'X-Parent-Type': 'PRODUCT',
-    'X-Parent-Id': productId,
-    'X-Document-Filename': encodeURIComponent(file.name),
-    'X-Document-Mime': mimeForFile(file)
-  });
+  const formData = new FormData();
+  formData.append('parentType', 'PRODUCT');
+  formData.append('parentId', productId);
+  formData.append('file', new File([file], file.name, { type: mimeForFile(file) }));
+  await apiMultipart('/documents', formData);
 }
 
 function sameFile(a: File, b: File) {
@@ -258,7 +257,6 @@ function ProductForm({ onSaved, product, onCancel }: { onSaved: () => void; prod
   const [active, setActive] = useState(product?.isActive !== false);
   const [pendingOff, setPendingOff] = useState<Record<string, unknown> | null>(null);
   const [saving, setSaving] = useState(false);
-  const [createdId, setCreatedId] = useState<string | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [existingAttachments, setExistingAttachments] = useState<ProductAttachmentItem[]>(product?.attachments ?? []);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
@@ -303,47 +301,57 @@ function ProductForm({ onSaved, product, onCancel }: { onSaved: () => void; prod
     if (saving) return;
     setSaving(true);
     setNotice('');
-    let activeProductId = product?.id ?? createdId;
     try {
-      if (!activeProductId) {
-        const saved = await apiRequest(product ? `/products/${product.id}` : '/products', {
-          method: product ? 'PATCH' : 'POST',
-          body: JSON.stringify(body)
-        });
-        activeProductId = (saved.data as { id: string }).id;
-        if (!product) setCreatedId(activeProductId);
-      } else if (product) {
-        await apiRequest(`/products/${product.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(body)
-        });
+      if (!product) {
+        if (pendingFiles.length > 0) {
+          const formData = new FormData();
+          formData.append('code', String(body.code ?? ''));
+          formData.append('name', String(body.name ?? ''));
+          formData.append('categoryId', String(body.categoryId ?? ''));
+          formData.append('unitId', String(body.unitId ?? ''));
+          formData.append('taxCategoryId', String(body.taxCategoryId ?? ''));
+          formData.append('defaultPrice', String(body.defaultPrice ?? ''));
+          formData.append('description', String(body.description ?? ''));
+          formData.append('isActive', String(body.isActive !== false));
+          for (const file of pendingFiles) {
+            formData.append('files', new File([file], file.name, { type: mimeForFile(file) }));
+          }
+          await apiMultipart('/products', formData);
+        } else {
+          await apiRequest('/products', { method: 'POST', body: JSON.stringify(body) });
+        }
+        setNotice(pendingFiles.length ? 'Product and attachments saved.' : 'Product saved.');
+        setPendingOff(null);
+        setPendingFiles([]);
+        reset?.reset();
+        onSaved();
+        return;
       }
+
+      await apiRequest(`/products/${product.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body)
+      });
       const remaining = [...pendingFiles];
       while (remaining.length > 0) {
         const nextFile = remaining[0];
-        await uploadProductFile(activeProductId, nextFile);
+        await uploadProductFile(product.id, nextFile);
         remaining.shift();
         setPendingFiles([...remaining]);
       }
-      if (product && removedIds.length > 0) {
+      if (removedIds.length > 0) {
         for (const docId of removedIds) {
           await apiRequest(`/documents/${docId}`, { method: 'DELETE' });
         }
         setRemovedIds([]);
       }
-      setNotice(product ? 'Product updated.' : pendingFiles.length ? 'Product and attachments saved.' : 'Product saved.');
+      setNotice('Product updated.');
       setPendingOff(null);
-      if (!product) {
-        setCreatedId(null);
-        setPendingFiles([]);
-        reset?.reset();
-      }
       onSaved();
     } catch (err: unknown) {
       const fieldErrors = typeof err === 'object' && err !== null && 'errors' in err ? (err as { errors?: Record<string, string> }).errors : undefined;
       const detail = fieldErrors ? Object.values(fieldErrors).filter(Boolean).join(' ') : '';
-      const baseMsg = detail || (err instanceof Error ? err.message : 'The product could not be saved');
-      setNotice(!product && activeProductId ? `Product saved, but an attachment upload failed: ${baseMsg}` : baseMsg);
+      setNotice(detail || (err instanceof Error ? err.message : 'The product could not be saved'));
     } finally {
       setSaving(false);
     }

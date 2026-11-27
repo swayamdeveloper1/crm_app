@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Request } from 'express';
+import { PoolClient } from 'pg';
 import { query } from '../../config/database';
 import { PermissionScope } from '../../constants/access';
 import { executeTransaction } from '../../services/dbService';
@@ -161,10 +162,16 @@ export async function getDocument(id: string, grants: PermissionGrant[], actor: 
   return presentDocument(await loadVisible(id, grants, actor, false));
 }
 
-export async function uploadDocument(grants: PermissionGrant[], actor: Actor, parentRaw: string, parentId: string, filename: string, declaredMime: string, bytes: Buffer, req: Request) {
-  const type = parentType(parentRaw);
-  const scope = scopeFor(grants, WRITE[type]);
-  await visibleParent(type, parentId, scope, actor, true);
+export async function insertDocumentInTransaction(
+  client: PoolClient,
+  actorId: string,
+  type: ParentType,
+  parentId: string,
+  filename: string,
+  declaredMime: string,
+  bytes: Buffer,
+  req: Request
+): Promise<{ documentId: string; cleanup?: () => Promise<void> }> {
   let checked;
   try {
     checked = checkDocumentFile(filename, declaredMime, bytes);
@@ -177,54 +184,70 @@ export async function uploadDocument(grants: PermissionGrant[], actor: Actor, pa
   const provider = documentStorageFor(type);
 
   if (provider.code === 'DATABASE') {
-    await executeTransaction(async (client) => {
-      await client.query(
-        `INSERT INTO documents (
-           id, document_no, parent_type, parent_id, original_filename, normalized_filename, file_extension, mime_type, file_size,
-           storage_provider, storage_status, storage_key, uploaded_by
-         ) VALUES (
-           $1, 'DOC-' || lpad(nextval('document_no_seq')::text, 6, '0'), $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12
-         )`,
-        [documentId, type, parentId, checked.originalFilename, checked.normalizedFilename, checked.extension, checked.mimeType, checked.size, 'DATABASE', 'STORED', objectKey, actor.id]
-      );
-      await provider.store(bytes, objectKey, checked.mimeType, documentId, client);
-      await insertAudit({
-        actorUserId: actor.id,
-        action: 'document.uploaded',
-        entityType: 'document',
-        entityId: documentId,
-        metadata: { parentType: type, parentId, extension: checked.extension, fileSize: checked.size, storageStatus: 'STORED' },
-        ...requestContext(req)
-      }, client);
-    });
-  } else {
-    const stored = await provider.store(bytes, objectKey, checked.mimeType, documentId);
-    try {
-      await executeTransaction(async (client) => {
-        await client.query(
-          `INSERT INTO documents (
-             id, document_no, parent_type, parent_id, original_filename, normalized_filename, file_extension, mime_type, file_size,
-             storage_provider, storage_status, storage_key, uploaded_by
-           ) VALUES (
-             $1, 'DOC-' || lpad(nextval('document_no_seq')::text, 6, '0'), $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12
-           )`,
-          [documentId, type, parentId, checked.originalFilename, checked.normalizedFilename, checked.extension, checked.mimeType, checked.size, stored.provider, stored.status, stored.key, actor.id]
-        );
-        await insertAudit({
-          actorUserId: actor.id,
-          action: 'document.uploaded',
-          entityType: 'document',
-          entityId: documentId,
-          metadata: { parentType: type, parentId, extension: checked.extension, fileSize: checked.size, storageStatus: stored.status },
-          ...requestContext(req)
-        }, client);
-      });
-    } catch (error) {
-      await provider.remove(stored.key, documentId).catch(() => undefined);
-      throw error;
-    }
+    await client.query(
+      `INSERT INTO documents (
+         id, document_no, parent_type, parent_id, original_filename, normalized_filename, file_extension, mime_type, file_size,
+         storage_provider, storage_status, storage_key, uploaded_by
+       ) VALUES (
+         $1, 'DOC-' || lpad(nextval('document_no_seq')::text, 6, '0'), $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12
+       )`,
+      [documentId, type, parentId, checked.originalFilename, checked.normalizedFilename, checked.extension, checked.mimeType, checked.size, 'DATABASE', 'STORED', objectKey, actorId]
+    );
+    await provider.store(bytes, objectKey, checked.mimeType, documentId, client);
+    await insertAudit({
+      actorUserId: actorId,
+      action: 'document.uploaded',
+      entityType: 'document',
+      entityId: documentId,
+      metadata: { parentType: type, parentId, extension: checked.extension, fileSize: checked.size, storageStatus: 'STORED' },
+      ...requestContext(req)
+    }, client);
+    return { documentId };
   }
 
+  const stored = await provider.store(bytes, objectKey, checked.mimeType, documentId);
+  const cleanup = () => provider.remove(stored.key, documentId).catch(() => undefined);
+  try {
+    await client.query(
+      `INSERT INTO documents (
+         id, document_no, parent_type, parent_id, original_filename, normalized_filename, file_extension, mime_type, file_size,
+         storage_provider, storage_status, storage_key, uploaded_by
+       ) VALUES (
+         $1, 'DOC-' || lpad(nextval('document_no_seq')::text, 6, '0'), $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12
+       )`,
+      [documentId, type, parentId, checked.originalFilename, checked.normalizedFilename, checked.extension, checked.mimeType, checked.size, stored.provider, stored.status, stored.key, actorId]
+    );
+    await insertAudit({
+      actorUserId: actorId,
+      action: 'document.uploaded',
+      entityType: 'document',
+      entityId: documentId,
+      metadata: { parentType: type, parentId, extension: checked.extension, fileSize: checked.size, storageStatus: stored.status },
+      ...requestContext(req)
+    }, client);
+    return { documentId, cleanup };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+}
+
+export async function uploadDocument(grants: PermissionGrant[], actor: Actor, parentRaw: string, parentId: string, filename: string, declaredMime: string, bytes: Buffer, req: Request) {
+  const type = parentType(parentRaw);
+  const scope = scopeFor(grants, WRITE[type]);
+  await visibleParent(type, parentId, scope, actor, true);
+  let documentId = '';
+  let cleanup: (() => Promise<void>) | undefined;
+  try {
+    documentId = await executeTransaction(async (client) => {
+      const result = await insertDocumentInTransaction(client, actor.id, type, parentId, filename, declaredMime, bytes, req);
+      cleanup = result.cleanup;
+      return result.documentId;
+    });
+  } catch (error) {
+    if (cleanup) await cleanup();
+    throw error;
+  }
   const saved = await query<DocumentRow>(`${SELECT_DOCUMENT} WHERE d.id = $1`, [documentId]);
   return presentDocument(saved.rows[0]);
 }

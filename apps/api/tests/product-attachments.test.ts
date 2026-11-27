@@ -174,6 +174,49 @@ test('product attachments upload, list on /products, download, edit, and remove 
     const editedRow = afterDelete.json.data.find((item: { id: string }) => item.id === productId);
     assert.equal(editedRow.attachments.length, 3);
     assert.equal((await request(port, 'GET', `/api/documents/${pngDoc.json.data.id}/download`, undefined, admin)).status, 404);
+
+    // 7. Atomic multipart product creation rolls back product if an attachment fails validation
+    const boundary = `----AtomBoundary${stamp}`;
+    const badMultipart = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="code"\r\n\r\nFAIL-${stamp}\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="name"\r\n\r\nBad Attachment Product\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="categoryId"\r\n\r\n${categoryId}\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="unitId"\r\n\r\n${unitId}\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="taxCategoryId"\r\n\r\n${taxCategoryId}\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="defaultPrice"\r\n\r\n150.00\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="spoof.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),
+      png,
+      Buffer.from(`\r\n--${boundary}--\r\n`)
+    ]);
+    const failedAtom = await request(port, 'POST', '/api/products', badMultipart, admin, {
+      'Content-Type': `multipart/form-data; boundary=${boundary}`
+    });
+    assert.equal(failedAtom.status, 400);
+    const checkMissing = await pool.query(`SELECT id FROM products WHERE code = $1`, [`FAIL-${stamp}`.toUpperCase()]);
+    assert.equal(checkMissing.rowCount, 0);
+
+    // 8. Atomic multipart product creation succeeds with valid attachment
+    const goodBoundary = `----GoodBoundary${stamp}`;
+    const goodMultipart = Buffer.concat([
+      Buffer.from(`--${goodBoundary}\r\nContent-Disposition: form-data; name="code"\r\n\r\nATOM-${stamp}\r\n`),
+      Buffer.from(`--${goodBoundary}\r\nContent-Disposition: form-data; name="name"\r\n\r\nAtomic Product ${stamp}\r\n`),
+      Buffer.from(`--${goodBoundary}\r\nContent-Disposition: form-data; name="categoryId"\r\n\r\n${categoryId}\r\n`),
+      Buffer.from(`--${goodBoundary}\r\nContent-Disposition: form-data; name="unitId"\r\n\r\n${unitId}\r\n`),
+      Buffer.from(`--${goodBoundary}\r\nContent-Disposition: form-data; name="taxCategoryId"\r\n\r\n${taxCategoryId}\r\n`),
+      Buffer.from(`--${goodBoundary}\r\nContent-Disposition: form-data; name="defaultPrice"\r\n\r\n199.00\r\n`),
+      Buffer.from(`--${goodBoundary}\r\nContent-Disposition: form-data; name="files"; filename="atomic.webp"\r\nContent-Type: image/webp\r\n\r\n`),
+      webp,
+      Buffer.from(`\r\n--${goodBoundary}--\r\n`)
+    ]);
+    const okAtom = await request(port, 'POST', '/api/products', goodMultipart, admin, {
+      'Content-Type': `multipart/form-data; boundary=${goodBoundary}`
+    });
+    assert.equal(okAtom.status, 201, okAtom.json.message);
+    ids.products.push(okAtom.json.data.id);
+    const atomListed = await request(port, 'GET', `/api/products?q=${encodeURIComponent(`Atomic Product ${stamp}`)}`, undefined, admin);
+    const atomRow = atomListed.json.data.find((item: { id: string }) => item.id === okAtom.json.data.id);
+    assert.equal(atomRow.attachments.length, 1);
+    ids.documents.push(atomRow.attachments[0].id);
   } finally {
     server.close();
   }

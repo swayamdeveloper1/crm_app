@@ -1059,12 +1059,58 @@ export async function complaintAssignees() {
 
 export async function createProduct(input: Record<string, any>, actorId: string, req: Request) {
   const { query } = await import('../../config/database');
-  const created = await query<{ id: string }>(
-    `INSERT INTO products (code, name, description, category_id, unit_id, tax_category_id, default_price, is_active, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
-    [input.code, input.name, input.description, input.categoryId, input.unitId, input.taxCategoryId, input.defaultPrice, input.isActive, actorId]
-  );
-  await insertAudit({ actorUserId: actorId, action: 'product.created', entityType: 'product', entityId: created.rows[0].id, metadata: { code: input.code }, ...requestContext(req) });
-  return { id: created.rows[0].id };
+  try {
+    const created = await query<{ id: string }>(
+      `INSERT INTO products (code, name, description, category_id, unit_id, tax_category_id, default_price, is_active, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
+      [input.code, input.name, input.description, input.categoryId, input.unitId, input.taxCategoryId, input.defaultPrice, input.isActive, actorId]
+    );
+    await insertAudit({ actorUserId: actorId, action: 'product.created', entityType: 'product', entityId: created.rows[0].id, metadata: { code: input.code }, ...requestContext(req) });
+    return { id: created.rows[0].id };
+  } catch (error) {
+    if ((error as { code?: string })?.code === '23505') {
+      throw new AppError('A product with this code already exists', 409);
+    }
+    throw error;
+  }
+}
+
+export async function createProductWithAttachments(
+  input: Record<string, any>,
+  files: Array<{ filename: string; contentType: string; bytes: Buffer }>,
+  actorId: string,
+  req: Request
+) {
+  const { checkDocumentFile } = await import('../documents/documents.files');
+  const { insertDocumentInTransaction } = await import('../documents/documents.service');
+  for (const file of files) {
+    try {
+      checkDocumentFile(file.filename, file.contentType, file.bytes);
+    } catch (error) {
+      throw new AppError(error instanceof Error ? error.message : 'The file is not allowed', 400);
+    }
+  }
+  const cleanups: Array<() => Promise<void>> = [];
+  try {
+    return await executeTransaction(async (client) => {
+      const created = await client.query<{ id: string }>(
+        `INSERT INTO products (code, name, description, category_id, unit_id, tax_category_id, default_price, is_active, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
+        [input.code, input.name, input.description, input.categoryId, input.unitId, input.taxCategoryId, input.defaultPrice, input.isActive, actorId]
+      );
+      const productId = created.rows[0].id;
+      await insertAudit({ actorUserId: actorId, action: 'product.created', entityType: 'product', entityId: productId, metadata: { code: input.code }, ...requestContext(req) }, client);
+      for (const file of files) {
+        const stored = await insertDocumentInTransaction(client, actorId, 'PRODUCT', productId, file.filename, file.contentType, file.bytes, req);
+        if (stored.cleanup) cleanups.push(stored.cleanup);
+      }
+      return { id: productId };
+    });
+  } catch (error) {
+    for (const cleanup of cleanups) await cleanup();
+    if ((error as { code?: string })?.code === '23505') {
+      throw new AppError('A product with this code already exists', 409);
+    }
+    throw error;
+  }
 }
 
 export async function updateProduct(id: string, input: Record<string, any>, actorId: string, req: Request) {

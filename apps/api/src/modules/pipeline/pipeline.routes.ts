@@ -12,7 +12,7 @@ import {
 import {
   activities, assignees, complaint, complaintAccounts, complaintLinks, complaints, complaintStatus, convertHandler, createActivityHandler, createComplaintHandler, reassignComplaintHandler,
   createOpportunityHandler, createProductHandler, createQuotationHandler, createTaskHandler, decisionHandler, discount, masterCreate, masterUpdate, updateProductHandler,
-  masters, notificationStream, notificationSummaryHandler, notifications, opportunity, opportunities, pdfHandler, products, quotation, quotations, readNotification,
+  masters, notificationStream, notificationSummaryHandler, notifications, opportunity, opportunities, pdfHandler, productBody, products, quotation, quotations, readNotification,
   readNotifications, report, responseHandler, reviseHandler, saveDiscount, saveTemplate, sendHandler, stageHandler, submitHandler, task, taskStatus, tasks, templates,
   updateOpportunityHandler, updateQuotationHandler, updateTaskHandler
 } from './pipeline.controller';
@@ -60,7 +60,7 @@ complaintRoutes.patch('/:id/assignee', authenticate, authorize('complaints.write
 
 export const productRoutes = Router();
 productRoutes.get('/', authenticate, authorize('products.read'), products);
-productRoutes.post('/', authenticate, authorize('products.write'), createProductHandler);
+productRoutes.post('/', authenticate, authorize('products.write'), productBody, createProductHandler);
 productRoutes.patch('/:id', authenticate, authorize('products.write'), updateProductHandler);
 
 export const masterListRoutes = Router();

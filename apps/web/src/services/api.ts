@@ -38,6 +38,26 @@ export async function apiBinary(endpoint: string, body: ArrayBuffer, headers: Re
   return data as { success: boolean; message: string; data: unknown };
 }
 
+export async function apiMultipart(endpoint: string, formData: FormData) {
+  const token = localStorage.getItem('crm_auth_token');
+  const headers = new Headers();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method: 'POST',
+    headers,
+    body: formData
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    const error = new Error(data.message || 'API request failed') as Error & { errors?: Record<string, string>; status?: number; data?: unknown };
+    error.status = response.status;
+    if (data.data !== undefined) error.data = data.data;
+    if (data.errors && typeof data.errors === 'object') error.errors = data.errors as Record<string, string>;
+    throw error;
+  }
+  return data as { success: boolean; message: string; data: unknown };
+}
+
 export async function apiFile(endpoint: string) {
   const token = localStorage.getItem('crm_auth_token');
   const headers = new Headers();

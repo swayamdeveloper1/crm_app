@@ -1,12 +1,14 @@
 import { NextFunction, Request, Response } from 'express';
+import express from 'express';
 import { validateActivityPayload, validateComplaintPayload, validateMasterUpdate, validateOpportunityPayload, validateProductPayload, validateQuotationPayload, validateTaskPayload } from '@packages/validation';
 import { CREATED } from '../../constants/httpStatus';
 import { AppError } from '../../utils/appError';
+import { parseMultipart } from '../../utils/multipart';
 import { sendPaginated, sendSuccess } from '../../utils/response';
 import { bestScope } from '../access/accessControl';
 import {
   changeComplaintStatus, changeStage, changeTaskStatus, complaintAccountLinks, complaintAccountLookup, complaintAssignees, convertEnquiry, createActivity, createComplaint, createMaster, createOpportunity, reassignComplaint,
-  createProduct, createQuotation, createTask, decideQuotation, discountPolicy, getComplaint, getOpportunity, getQuotation, getTask,
+  createProduct, createProductWithAttachments, createQuotation, createTask, decideQuotation, discountPolicy, getComplaint, getOpportunity, getQuotation, getTask,
   listActivities, listComplaints, listOpportunities, listProducts, listQuotations, listTasks, notificationTemplates, quotationDocument, referenceLists, updateProduct,
   respondQuotation, reviseQuotation, salesReport, saveDiscountPolicy, saveNotificationTemplate, sendQuotation, serviceReport, submitQuotation, taskActivityReport, updateDraftQuotation, updateMaster, updateOpportunity, updateTask
 } from './pipeline.service';
@@ -160,8 +162,34 @@ export async function products(req: Request, res: Response, next: NextFunction) 
     sendPaginated(res, result.items, { page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages, currencyCode: result.currencyCode }, 'Products retrieved');
   } catch (error) { next(error); }
 }
+export function productBody(req: Request, res: Response, next: NextFunction) {
+  if (!req.is('multipart/form-data')) {
+    next();
+    return;
+  }
+  express.raw({ type: 'multipart/form-data', limit: 65 * 1024 * 1024 })(req, res, (error: unknown) => {
+    if (error) {
+      next(new AppError('Total attachment payload is too large', 413));
+      return;
+    }
+    next();
+  });
+}
+
 export async function createProductHandler(req: Request, res: Response, next: NextFunction) {
-  try { sendSuccess(res, await createProduct(value(validateProductPayload(req.body)), req.user!.id, req), 'Product created', CREATED); } catch (error) { next(error); }
+  try {
+    if (req.is('multipart/form-data')) {
+      if (!Buffer.isBuffer(req.body)) throw new AppError('Invalid multipart upload', 400);
+      const parsed = parseMultipart(req.headers['content-type'], req.body);
+      const productInput = value(validateProductPayload({
+        ...parsed.fields,
+        isActive: parsed.fields.isActive !== 'false'
+      }));
+      sendSuccess(res, await createProductWithAttachments(productInput, parsed.files, req.user!.id, req), 'Product created', CREATED);
+      return;
+    }
+    sendSuccess(res, await createProduct(value(validateProductPayload(req.body)), req.user!.id, req), 'Product created', CREATED);
+  } catch (error) { next(error); }
 }
 export async function updateProductHandler(req: Request, res: Response, next: NextFunction) {
   try { sendSuccess(res, await updateProduct(req.params.id, value(validateProductPayload(req.body)), req.user!.id, req), 'Product updated'); } catch (error) { next(error); }
