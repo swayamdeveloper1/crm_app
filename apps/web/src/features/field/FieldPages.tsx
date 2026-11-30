@@ -46,7 +46,7 @@ type Visit = {
   accountId: string; enquiryId?: string | null; opportunityId?: string | null;
 };
 type Interest = {
-  id: string; accountId: string; accountName: string; accountType?: string | null; industry?: string | null;
+  id: string; accountId: string; accountName: string; accountType?: string | null; industry?: string | null; accountIsActive?: boolean;
   categoryId: string; categoryLabel: string; categoryCode: string; subcategoryId?: string | null; subcategoryLabel?: string | null;
   productId?: string | null; productCode?: string | null; productName?: string | null; productDefaultPrice?: string | null;
   interestLevel: string;
@@ -55,7 +55,7 @@ type Interest = {
 };
 type Summary = {
   categories: Category[];
-  accounts: Array<{ accountId: string; accountName: string; accountType: string | null; industry: string | null; levels: Record<string, string> }>;
+  accounts: Array<{ accountId: string; accountName: string; accountType: string | null; industry: string | null; accountIsActive?: boolean; levels: Record<string, string> }>;
   crossSell: string[];
   records: Interest[];
 };
@@ -537,16 +537,18 @@ export function ProductInterestPage() {
 
   const crossSellItems = useMemo(() => {
     if (!data) return [];
-    return data.accounts.flatMap((account) => {
-      const recorded = data.categories
-        .filter((category) => account.levels[category.code] && account.levels[category.code] !== 'NONE')
-        .map((category) => ({ id: category.id, code: category.code, label: category.label, level: account.levels[category.code] }));
-      const missing = data.categories
-        .filter((category) => !account.levels[category.code] || account.levels[category.code] === 'NONE')
-        .map((category) => ({ id: category.id, code: category.code, label: category.label }));
-      if (!recorded.length || !missing.length) return [];
-      return [{ ...account, recorded, missing }];
-    });
+    return data.accounts
+      .filter((account) => account.accountIsActive !== false)
+      .flatMap((account) => {
+        const recorded = data.categories
+          .filter((category) => account.levels[category.code] && account.levels[category.code] !== 'NONE')
+          .map((category) => ({ id: category.id, code: category.code, label: category.label, level: account.levels[category.code] }));
+        const missing = data.categories
+          .filter((category) => !account.levels[category.code] || account.levels[category.code] === 'NONE')
+          .map((category) => ({ id: category.id, code: category.code, label: category.label }));
+        if (!recorded.length || !missing.length) return [];
+        return [{ ...account, recorded, missing }];
+      });
   }, [data]);
 
   const highInterestAccountCount = useMemo(() => {
@@ -749,11 +751,14 @@ export function ProductInterestPage() {
                     {pagedAccounts.map((account) => (
                       <tr key={account.accountId}>
                         <td>
-                          {canReadAccounts ? (
-                            <Link className="pi-acc-link" to={`/dashboard/accounts/${account.accountId}`}>{account.accountName}</Link>
-                          ) : (
-                            <strong>{account.accountName}</strong>
-                          )}
+                          <div className="crm-row" style={{ gap: 6 }}>
+                            {canReadAccounts ? (
+                              <Link className="pi-acc-link" to={`/dashboard/accounts/${account.accountId}`}>{account.accountName}</Link>
+                            ) : (
+                              <strong>{account.accountName}</strong>
+                            )}
+                            {account.accountIsActive === false ? <span className="badge b-grey">Inactive</span> : null}
+                          </div>
                           <div className="small muted">{[account.industry, account.accountType].filter(Boolean).join(' · ') || 'No industry recorded'}</div>
                         </td>
                         {data.categories.map((item) => {
@@ -762,13 +767,17 @@ export function ProductInterestPage() {
                         })}
                         {write && (
                           <td className="col-actions">
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm"
-                              onClick={() => openCreate({ accountId: account.accountId, accountName: account.accountName })}
-                            >
-                              <Plus size={13} /> Record
-                            </button>
+                            {account.accountIsActive === false ? (
+                              <span className="small muted">Inactive</span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => openCreate({ accountId: account.accountId, accountName: account.accountName })}
+                              >
+                                <Plus size={13} /> Record
+                              </button>
+                            )}
                           </td>
                         )}
                       </tr>

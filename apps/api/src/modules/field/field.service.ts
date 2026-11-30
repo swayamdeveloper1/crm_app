@@ -29,9 +29,14 @@ async function assigneeFor(scope: PermissionScope, actor: Actor, requested: stri
   return person;
 }
 
-async function assertSameAccount(client: PoolClient, accountId: string, links: { contactId?: string | null; projectId?: string | null; enquiryId?: string | null; opportunityId?: string | null; complaintId?: string | null; visitId?: string | null; activityId?: string | null }) {
+async function assertSameAccount(
+  client: PoolClient,
+  accountId: string,
+  links: { contactId?: string | null; projectId?: string | null; enquiryId?: string | null; opportunityId?: string | null; complaintId?: string | null; visitId?: string | null; activityId?: string | null },
+  requireActive = true
+) {
   const account = await client.query(`SELECT id, is_active FROM accounts WHERE id = $1`, [accountId]);
-  if (!account.rows[0] || !account.rows[0].is_active) throw new AppError('Choose an active account', 400);
+  if (!account.rows[0] || (requireActive && !account.rows[0].is_active)) throw new AppError('Choose an active account', 400);
   const checks: Array<[string | null | undefined, string, string]> = [
     [links.contactId, 'contacts', 'Choose an active contact on this account'],
     [links.projectId, 'projects', 'Choose an active project on this account'],
@@ -251,7 +256,7 @@ export async function listInterests(scope: PermissionScope, actor: Actor, filter
   const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
   const listParams = [...params, pageSize, (page - 1) * pageSize];
   const result = await query(
-    `SELECT i.id, i.account_id, a.display_name AS account_name, a.account_type, a.industry, i.project_id, p.name AS project_name,
+    `SELECT i.id, i.account_id, a.display_name AS account_name, a.account_type, a.industry, a.is_active AS account_is_active, i.project_id, p.name AS project_name,
             i.opportunity_id, i.category_id, c.label AS category_label, c.code AS category_code, i.subcategory_id, s.label AS subcategory_label,
             ${interestSelectColumns(linkProduct)}
             i.interest_level, i.activity_id, i.visit_id, i.updated_at, u.full_name AS recorded_by
@@ -266,6 +271,7 @@ export async function listInterests(scope: PermissionScope, actor: Actor, filter
 function presentInterest(row: any) {
   return {
     id: row.id, accountId: row.account_id, accountName: row.account_name, accountType: row.account_type, industry: row.industry,
+    accountIsActive: row.account_is_active ?? true,
     projectId: row.project_id, projectName: row.project_name, opportunityId: row.opportunity_id,
     categoryId: row.category_id, categoryLabel: row.category_label, categoryCode: row.category_code,
     subcategoryId: row.subcategory_id, subcategoryLabel: row.subcategory_label,
@@ -280,31 +286,40 @@ export async function interestSummary(scope: PermissionScope, actor: Actor, filt
   const listed = await listInterests(scope, actor, filters, linkProduct);
   const categories = await listInterestCategories();
   const { params, whereSql } = interestFilters(scope, actor, filters, linkProduct);
-  const levels = await query<{ account_id: string; account_name: string; account_type: string | null; industry: string | null; code: string; rank: number }>(
-    `SELECT i.account_id, a.display_name AS account_name, a.account_type, a.industry, c.code,
+  const levels = await query<{ account_id: string; account_name: string; account_type: string | null; industry: string | null; account_is_active: boolean; code: string; rank: number }>(
+    `SELECT i.account_id, a.display_name AS account_name, a.account_type, a.industry, a.is_active AS account_is_active, c.code,
             MAX(CASE i.interest_level WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0 END)::int AS rank
      FROM product_interests i
      JOIN accounts a ON a.id = i.account_id
      JOIN interest_categories c ON c.id = i.category_id
      ${linkProduct ? 'LEFT JOIN products prod ON prod.id = i.product_id' : ''}
      WHERE ${whereSql}
-     GROUP BY i.account_id, a.display_name, a.account_type, a.industry, c.code
+     GROUP BY i.account_id, a.display_name, a.account_type, a.industry, a.is_active, c.code
      ORDER BY a.display_name ASC, i.account_id ASC, c.code ASC`,
     params
   );
   const rankLabel = ['NONE', 'LOW', 'MEDIUM', 'HIGH'];
-  const accounts = new Map<string, { accountId: string; accountName: string; accountType: string | null; industry: string | null; levels: Record<string, string> }>();
+  const accounts = new Map<string, { accountId: string; accountName: string; accountType: string | null; industry: string | null; accountIsActive: boolean; levels: Record<string, string> }>();
   for (const row of levels.rows) {
-    const current = accounts.get(row.account_id) ?? { accountId: row.account_id, accountName: row.account_name, accountType: row.account_type, industry: row.industry, levels: {} as Record<string, string> };
+    const current = accounts.get(row.account_id) ?? {
+      accountId: row.account_id,
+      accountName: row.account_name,
+      accountType: row.account_type,
+      industry: row.industry,
+      accountIsActive: row.account_is_active ?? true,
+      levels: {} as Record<string, string>
+    };
     current.levels[row.code] = rankLabel[Number(row.rank)] ?? 'NONE';
     accounts.set(row.account_id, current);
   }
-  const crossSell = [...accounts.values()].flatMap((account) => {
-    const recorded = categories.filter((category) => account.levels[category.code] && account.levels[category.code] !== 'NONE');
-    const gaps = categories.filter((category) => !account.levels[category.code] || account.levels[category.code] === 'NONE');
-    if (!recorded.length || !gaps.length) return [];
-    return [`${account.accountName} has recorded interest in ${recorded.map((category) => category.label).join(', ')} and no recorded interest in ${gaps.map((category) => category.label).join(', ')}.`];
-  });
+  const crossSell = [...accounts.values()]
+    .filter((account) => account.accountIsActive !== false)
+    .flatMap((account) => {
+      const recorded = categories.filter((category) => account.levels[category.code] && account.levels[category.code] !== 'NONE');
+      const gaps = categories.filter((category) => !account.levels[category.code] || account.levels[category.code] === 'NONE');
+      if (!recorded.length || !gaps.length) return [];
+      return [`${account.accountName} has recorded interest in ${recorded.map((category) => category.label).join(', ')} and no recorded interest in ${gaps.map((category) => category.label).join(', ')}.`];
+    });
   return { categories, accounts: [...accounts.values()], crossSell, records: listed.items, page: listed.page, pageSize: listed.pageSize, total: listed.total, totalPages: listed.totalPages };
 }
 
@@ -315,7 +330,7 @@ export async function saveInterest(input: any, scope: PermissionScope, actor: Ac
   }
   const person = await assigneeFor(scope, actor, actor.id);
   const saved = await executeTransaction(async (client) => {
-    await assertSameAccount(client, input.accountId, input);
+    await assertSameAccount(client, input.accountId, input, !id);
     const category = await client.query(`SELECT id FROM interest_categories WHERE id = $1 AND is_active = TRUE`, [input.categoryId]);
     if (!category.rows[0]) throw new AppError('Choose an active product category', 400);
     let subcategoryKey = '';
@@ -390,7 +405,7 @@ export async function saveInterest(input: any, scope: PermissionScope, actor: Ac
   });
   const fromSql = interestFrom(linkProduct);
   const rows = await query(
-    `SELECT i.id, i.account_id, a.display_name AS account_name, a.account_type, a.industry, i.project_id, p.name AS project_name,
+    `SELECT i.id, i.account_id, a.display_name AS account_name, a.account_type, a.industry, a.is_active AS account_is_active, i.project_id, p.name AS project_name,
             i.opportunity_id, i.category_id, c.label AS category_label, c.code AS category_code, i.subcategory_id, s.label AS subcategory_label,
             ${interestSelectColumns(linkProduct)}
             i.interest_level, i.activity_id, i.visit_id, i.updated_at, u.full_name AS recorded_by

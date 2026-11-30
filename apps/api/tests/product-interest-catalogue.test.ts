@@ -20,6 +20,7 @@ let setRateLimitStore: typeof import('../src/middleware/rateLimit').setRateLimit
 
 const ADMIN_ID = '30000000-0000-4000-8000-000000000001';
 const ACCOUNT_ID = '20000000-0000-4000-8000-000000000001';
+const INACTIVE_ACCOUNT_ID = '20000000-0000-4000-8000-000000000002';
 const CAT_ID = '40000000-0000-4000-8000-000000000001';
 const PRODUCT_ID = '50000000-0000-4000-8000-000000000001';
 const INTEREST_ID = '60000000-0000-4000-8000-000000000001';
@@ -45,6 +46,7 @@ function createMockDb(options?: { hasProductColumn?: boolean }) {
     account_name: 'Apex Builders',
     account_type: 'Contractor',
     industry: 'Construction',
+    account_is_active: true,
     project_id: null,
     project_name: null,
     opportunity_id: null,
@@ -97,7 +99,9 @@ function createMockDb(options?: { hasProductColumn?: boolean }) {
       return { rows: [{ id: ADMIN_ID, name: 'Admin User', full_name: 'Admin User', team_id: null, team_name: null }], rowCount: 1 };
     }
     if (sql.startsWith('SELECT id, is_active FROM accounts WHERE id = $1')) {
-      return params[0] === ACCOUNT_ID ? { rows: [{ id: ACCOUNT_ID, is_active: true }], rowCount: 1 } : { rows: [], rowCount: 0 };
+      if (params[0] === ACCOUNT_ID) return { rows: [{ id: ACCOUNT_ID, is_active: true }], rowCount: 1 };
+      if (params[0] === INACTIVE_ACCOUNT_ID) return { rows: [{ id: INACTIVE_ACCOUNT_ID, is_active: false }], rowCount: 1 };
+      return { rows: [], rowCount: 0 };
     }
     if (sql.startsWith('SELECT id FROM interest_categories WHERE id = $1 AND is_active = TRUE')) {
       return params[0] === CAT_ID ? { rows: [{ id: CAT_ID }], rowCount: 1 } : { rows: [], rowCount: 0 };
@@ -105,9 +109,13 @@ function createMockDb(options?: { hasProductColumn?: boolean }) {
     if (sql.startsWith('SELECT id FROM interest_categories WHERE id = $1')) {
       return categories.some((c) => c.id === params[0]) ? { rows: [{ id: params[0] }], rowCount: 1 } : { rows: [], rowCount: 0 };
     }
-    if (sql.startsWith('SELECT id FROM products WHERE id = $1 AND is_active = TRUE')) {
+    if (sql.startsWith('SELECT id FROM products WHERE id = $1')) {
       return params[0] === PRODUCT_ID ? { rows: [{ id: PRODUCT_ID }], rowCount: 1 } : { rows: [], rowCount: 0 };
     }
+    if (sql.includes('FOR UPDATE')) {
+      return params[0] === INTEREST_ID ? { rows: [{ id: INTEREST_ID, product_id: PRODUCT_ID }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    }
+    if (sql.startsWith('UPDATE product_interests SET')) return { rows: [{ id: params[0] }], rowCount: 1 };
     if (sql.startsWith('INSERT INTO product_interests')) {
       insertedParams.push(params);
       return { rows: [{ id: INTEREST_ID }], rowCount: 1 };
@@ -132,7 +140,13 @@ function createMockDb(options?: { hasProductColumn?: boolean }) {
       return { rows: subcategories, rowCount: subcategories.length };
     }
     if (sql.includes('MAX(CASE i.interest_level')) {
-      return { rows: [{ account_id: ACCOUNT_ID, account_name: 'Apex Builders', account_type: 'Contractor', industry: 'Construction', code: 'PIPING', rank: 3 }], rowCount: 1 };
+      return {
+        rows: [
+          { account_id: ACCOUNT_ID, account_name: 'Apex Builders', account_type: 'Contractor', industry: 'Construction', account_is_active: true, code: 'PIPING', rank: 3 },
+          { account_id: INACTIVE_ACCOUNT_ID, account_name: 'Alaknanda Inactive', account_type: 'Customer', industry: 'Real estate', account_is_active: false, code: 'PIPING', rank: 1 }
+        ],
+        rowCount: 2
+      };
     }
     if (sql.startsWith('SELECT id, code, label, is_active FROM ')) {
       if (sql.includes('FROM interest_categories')) return { rows: categories, rowCount: categories.length };
@@ -308,6 +322,37 @@ test('Product Interest connects optionally to Catalogue products and Interest Ma
       interestLevel: 'HIGH'
     });
     assert.equal(blockedProductPost.status, 409);
+
+    // Inactive accounts: excluded from crossSell, blocked for new inserts (400), allowed when updating an existing row (200), and specific 400 validation errors surface cleanly
+    setWorkerDbConnector(mock.connector as unknown as Parameters<typeof setWorkerDbConnector>[0]);
+    const summaryRes = await request(port, 'GET', '/api/product-interests', token);
+    assert.equal(summaryRes.status, 200);
+    const inactiveAcct = summaryRes.json.data.accounts.find((a: { accountId: string }) => a.accountId === INACTIVE_ACCOUNT_ID);
+    assert.equal(inactiveAcct?.accountIsActive, false);
+
+    const inactiveCreate = await request(port, 'POST', '/api/product-interests', token, {
+      accountId: INACTIVE_ACCOUNT_ID,
+      categoryId: CAT_ID,
+      interestLevel: 'HIGH'
+    });
+    assert.equal(inactiveCreate.status, 400);
+    assert.equal(inactiveCreate.json.message, 'Choose an active account');
+
+    const inactiveUpdate = await request(port, 'PUT', `/api/product-interests/${INTEREST_ID}`, token, {
+      accountId: INACTIVE_ACCOUNT_ID,
+      categoryId: CAT_ID,
+      productId: PRODUCT_ID,
+      interestLevel: 'MEDIUM'
+    });
+    assert.equal(inactiveUpdate.status, 200, inactiveUpdate.json.message);
+
+    const badValidation = await request(port, 'POST', '/api/product-interests', token, {
+      accountId: 'bad-id',
+      categoryId: CAT_ID,
+      interestLevel: 'HIGH'
+    });
+    assert.equal(badValidation.status, 400);
+    assert.equal(badValidation.json.message, 'Choose an account');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

@@ -17,7 +17,10 @@ function scope(req: Request, code: string) {
 }
 
 function parsed<T>(result: { isValid: boolean; errors: Record<string, string>; value?: T }): T {
-  if (!result.isValid || !result.value) throw new AppError('Check the highlighted fields', 400);
+  if (!result.isValid || !result.value) {
+    const first = Object.values(result.errors).find(Boolean);
+    throw new AppError(first || 'Check the highlighted fields', 400);
+  }
   return result.value;
 }
 
