@@ -514,11 +514,13 @@ const MASTER_GROUPS: Array<{ id: string; title: string; description: string; kin
   {
     id: 'catalogue',
     title: 'Product and Catalogue Masters',
-    description: 'These options control product records and the lines available on quotations.',
+    description: 'These options control product records, product interest categories, and quotation lines.',
     kinds: [
       { key: 'product_categories', usedBy: 'Product Catalogue and quotations' },
       { key: 'units', usedBy: 'Product Catalogue and quotations' },
-      { key: 'tax_categories', usedBy: 'Product Catalogue and quotations' }
+      { key: 'tax_categories', usedBy: 'Product Catalogue and quotations' },
+      { key: 'interest_categories', usedBy: 'Product Interest matrix and cross-sell gaps', canAdd: true },
+      { key: 'interest_subcategories', usedBy: 'Product Interest subcategories', canAdd: true }
     ]
   },
   {
@@ -554,8 +556,10 @@ function masterTitle(kind: string) {
   return kind.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+type MasterItem = { id: string; label: string; is_active: boolean; category_id?: string; category_label?: string };
+
 export function MastersPage() {
-  const [lists, setLists] = useState<Record<string, Array<{ id: string; label: string; is_active: boolean }>> | null>(null);
+  const [lists, setLists] = useState<Record<string, MasterItem[]> | null>(null);
   const [templates, setTemplates] = useState<Array<{ kind: string; title: string; body: string; is_active: boolean }>>([]);
   const [limit, setLimit] = useState('');
   const [error, setError] = useState('');
@@ -563,7 +567,7 @@ export function MastersPage() {
   const [group, setGroup] = useState(MASTER_GROUPS[0].id);
   const [query, setQuery] = useState('');
   const load = () => {
-    apiRequest('/masters/lists').then((res) => setLists(res.data as Record<string, Array<{ id: string; label: string; is_active: boolean }>>)).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Masters could not be loaded'));
+    apiRequest('/masters/lists').then((res) => setLists(res.data as Record<string, MasterItem[]>)).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Masters could not be loaded'));
     apiRequest('/masters/notification-templates').then((res) => setTemplates(res.data as Array<{ kind: string; title: string; body: string; is_active: boolean }>)).catch(() => setTemplates([]));
     apiRequest('/masters/discount-policy').then((res) => setLimit(String((res.data as { maxLineDiscountPct: string | null }).maxLineDiscountPct ?? ''))).catch(() => setLimit(''));
   };
@@ -575,8 +579,16 @@ export function MastersPage() {
   const create = async (event: FormEvent<HTMLFormElement>, kind: string) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    try { await apiRequest(`/masters/${kind}`, { method: 'POST', body: JSON.stringify({ label: String(form.get('label') ?? ''), isActive: true }) }); setNotice('Master added.'); event.currentTarget.reset(); load(); }
-    catch (err: unknown) { setNotice(err instanceof Error ? err.message : 'Master could not be added'); }
+    const categoryId = form.get('categoryId') ? String(form.get('categoryId')) : undefined;
+    try {
+      await apiRequest(`/masters/${kind}`, {
+        method: 'POST',
+        body: JSON.stringify({ label: String(form.get('label') ?? ''), isActive: true, ...(categoryId ? { categoryId } : {}) })
+      });
+      setNotice('Master added.');
+      event.currentTarget.reset();
+      load();
+    } catch (err: unknown) { setNotice(err instanceof Error ? err.message : 'Master could not be added'); }
   };
   if (error) return <Shell title="Masters" crumb="Administration"><p role="alert">{error}</p></Shell>;
   if (!lists) return <Shell title="Masters" crumb="Administration"><div className="crm-card crm-skel" aria-busy="true" /></Shell>;
@@ -623,7 +635,10 @@ export function MastersPage() {
         </section>
       ) : null}
       {current.kinds.map((kind) => {
-        const rows = (lists[kind.key] ?? []).filter((row) => row.label.toLowerCase().includes(query.trim().toLowerCase()));
+        const search = query.trim().toLowerCase();
+        const rows = (lists[kind.key] ?? []).filter((row) =>
+          row.label.toLowerCase().includes(search) || (row.category_label?.toLowerCase().includes(search) ?? false)
+        );
         return (
           <section key={kind.key} className="crm-card" style={{ marginTop: 12 }}>
             <h3>{masterTitle(kind.key)}</h3>
@@ -631,6 +646,17 @@ export function MastersPage() {
             {kind.note ? <p className="small muted">{kind.note}</p> : null}
             {kind.canAdd ? (
               <form className="crm-row" onSubmit={(event) => create(event, kind.key)}>
+                {kind.key === 'interest_subcategories' ? (
+                  <label className="crm-field">
+                    Interest category
+                    <select name="categoryId" required defaultValue="">
+                      <option value="" disabled>Select category</option>
+                      {(lists.interest_categories ?? []).map((cat) => (
+                        <option key={cat.id} value={cat.id}>{cat.label}{cat.is_active ? '' : ' (inactive)'}</option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
                 <label className="crm-field">New name<input name="label" placeholder="Name employees will see in the list" /></label>
                 <button className="btn btn-outline" type="submit">Add</button>
               </form>
@@ -650,12 +676,15 @@ export function MastersPage() {
   );
 }
 
-function MasterRow({ row, onSave }: { row: { id: string; label: string; is_active: boolean }; onSave: (label: string, isActive: boolean) => void }) {
+function MasterRow({ row, onSave }: { row: MasterItem; onSave: (label: string, isActive: boolean) => void }) {
   const [label, setLabel] = useState(row.label);
   const [active, setActive] = useState(row.is_active);
   return (
     <li className="master-row">
-      <label className="crm-field">Name<input value={label} placeholder="Name employees will see" onChange={(event) => setLabel(event.target.value)} /></label>
+      <label className="crm-field">
+        {row.category_label ? <span>Name <span className="small muted">· {row.category_label}</span></span> : 'Name'}
+        <input value={label} placeholder="Name employees will see" onChange={(event) => setLabel(event.target.value)} />
+      </label>
       <label className="master-active"><input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} /> {active ? 'Active' : 'Inactive'}</label>
       <button className="btn btn-outline btn-sm" type="button" onClick={() => onSave(label, active)}>Save</button>
     </li>

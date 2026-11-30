@@ -5,7 +5,7 @@ import { apiRequest } from '../../services/api';
 import { collectPages } from '../../services/pages';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../utils/permissions';
-import { AccountSelect, OptionSelect } from '../../components/forms/LinkedSelects';
+import { AccountSelect, OptionSelect, ProductSelect } from '../../components/forms/LinkedSelects';
 import { DataTable } from '../../components/crm/DataTable';
 import { FilterPanel, SearchBar } from '../../components/crm/FilterPanel';
 import { FormActions, FormSection } from '../../components/crm/FormSection';
@@ -47,7 +47,9 @@ type Visit = {
 };
 type Interest = {
   id: string; accountId: string; accountName: string; accountType?: string | null; industry?: string | null;
-  categoryId: string; categoryLabel: string; categoryCode: string; subcategoryId?: string | null; subcategoryLabel?: string | null; interestLevel: string;
+  categoryId: string; categoryLabel: string; categoryCode: string; subcategoryId?: string | null; subcategoryLabel?: string | null;
+  productId?: string | null; productCode?: string | null; productName?: string | null; productDefaultPrice?: string | null;
+  interestLevel: string;
   projectId?: string | null; opportunityId?: string | null; activityId?: string | null; visitId?: string | null;
   updatedAt: string; recordedBy: string; projectName?: string | null;
 };
@@ -392,6 +394,7 @@ export function ProductInterestPage() {
   const { user } = useAuth();
   const write = can(user, 'product_interest.write');
   const canReadAccounts = can(user, 'accounts.read');
+  const canReadProducts = can(user, 'products.read');
   const [data, setData] = useState<Summary | null>(null);
   const [records, setRecords] = useState<Interest[]>([]);
   const [summaryTotal, setSummaryTotal] = useState(0);
@@ -422,6 +425,8 @@ export function ProductInterestPage() {
   const [accountLabel, setAccountLabel] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [subcategoryId, setSubcategoryId] = useState('');
+  const [productId, setProductId] = useState('');
+  const [productLabel, setProductLabel] = useState('');
   const [interestLevel, setInterestLevel] = useState('MEDIUM');
   const [modalError, setModalError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -474,6 +479,8 @@ export function ProductInterestPage() {
     setAccountLabel(preset?.accountName ?? '');
     setCategoryId(preset?.categoryId ?? '');
     setSubcategoryId('');
+    setProductId('');
+    setProductLabel('');
     setInterestLevel('HIGH');
     setModalError('');
     setModalOpen(true);
@@ -485,6 +492,8 @@ export function ProductInterestPage() {
     setAccountLabel(row.accountName);
     setCategoryId(row.categoryId);
     setSubcategoryId(row.subcategoryId ?? '');
+    setProductId(row.productId ?? '');
+    setProductLabel(row.productName ? (row.productCode ? `${row.productCode} · ${row.productName}` : row.productName) : '');
     setInterestLevel(row.interestLevel);
     setModalError('');
     setModalOpen(true);
@@ -505,6 +514,7 @@ export function ProductInterestPage() {
           accountId,
           categoryId,
           subcategoryId: subcategoryId || null,
+          productId: productId || null,
           interestLevel,
           projectId: editing?.projectId ?? null,
           opportunityId: editing?.opportunityId ?? null,
@@ -885,7 +895,7 @@ export function ProductInterestPage() {
                   type="search"
                   value={recQuery}
                   onChange={(event) => setRecQuery(event.target.value)}
-                  placeholder="Search customer…"
+                  placeholder="Search customer or catalogue product…"
                   aria-label="Search interest records"
                 />
               </label>
@@ -927,7 +937,20 @@ export function ProductInterestPage() {
                   <tr key={row.id}>
                     <td>{canReadAccounts ? <Link to={`/dashboard/accounts/${row.accountId}`}>{row.accountName}</Link> : row.accountName}</td>
                     <td>{row.categoryLabel}</td>
-                    <td>{row.subcategoryLabel || '—'}</td>
+                    <td>
+                      <div>{row.subcategoryLabel || '—'}</div>
+                      {row.productName ? (
+                        canReadProducts ? (
+                          <Link className="pi-prod-link" to="/dashboard/products">
+                            Catalogue: {row.productCode ? `${row.productCode} · ` : ''}{row.productName}
+                          </Link>
+                        ) : (
+                          <span className="pi-prod-link">
+                            Catalogue: {row.productCode ? `${row.productCode} · ` : ''}{row.productName}
+                          </span>
+                        )
+                      ) : null}
+                    </td>
                     <td><StatusBadge value={row.interestLevel} /></td>
                     <td>{when(row.updatedAt)}</td>
                     <td>{row.recordedBy}</td>
@@ -1048,6 +1071,14 @@ export function ProductInterestPage() {
                 onSelect={setSubcategoryId}
                 onClear={() => setSubcategoryId('')}
               />
+              {canReadProducts ? (
+                <ProductSelect
+                  label="Catalogue product (optional)"
+                  value={productId}
+                  initialLabel={productLabel}
+                  onChange={(id) => { setProductId(id); if (!id) setProductLabel(''); }}
+                />
+              ) : null}
               <label className="crm-field">
                 <span>Interest level<abbr className="req" title="Required">*</abbr></span>
                 <select value={interestLevel} onChange={(event) => setInterestLevel(event.target.value)}>

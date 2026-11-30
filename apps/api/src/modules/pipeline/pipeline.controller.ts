@@ -201,7 +201,7 @@ export async function masterCreate(req: Request, res: Response, next: NextFuncti
   try {
     const parsed = validateMasterUpdate(req.body);
     if (!parsed.isValid || !parsed.value) throw new AppError('Validation failed', 400);
-    sendSuccess(res, await createMaster(req.params.kind, parsed.value.label, req.user!.id, req), 'Master created', CREATED);
+    sendSuccess(res, await createMaster(req.params.kind, parsed.value.label, req.user!.id, req, parsed.value.categoryId), 'Master created', CREATED);
   } catch (error) { next(error); }
 }
 export async function discount(req: Request, res: Response, next: NextFunction) {

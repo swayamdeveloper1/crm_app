@@ -18,8 +18,8 @@ import { pageWindow } from '../../utils/pagination';
 import { quoteLineAmounts, sumQuoteLines } from '../../utils/money';
 
 type Actor = { id: string; teamId: string | null };
-const MASTER_TABLES = new Set(['enquiry_sources', 'enquiry_categories', 'enquiry_close_reasons', 'opportunity_stages', 'opportunity_loss_reasons', 'activity_types', 'task_priorities', 'complaint_categories', 'complaint_priorities', 'complaint_resolution_codes', 'quotation_terms', 'units', 'tax_categories', 'product_categories', 'industries', 'account_types']);
-const CREATABLE_MASTERS = new Set(['industries', 'account_types']);
+const MASTER_TABLES = new Set(['enquiry_sources', 'enquiry_categories', 'enquiry_close_reasons', 'opportunity_stages', 'opportunity_loss_reasons', 'activity_types', 'task_priorities', 'complaint_categories', 'complaint_priorities', 'complaint_resolution_codes', 'quotation_terms', 'units', 'tax_categories', 'product_categories', 'interest_categories', 'interest_subcategories', 'industries', 'account_types']);
+const CREATABLE_MASTERS = new Set(['industries', 'account_types', 'interest_categories', 'interest_subcategories']);
 
 function audit(client: PoolClient, req: Request, actorId: string, action: string, entityType: string, entityId: string, metadata: Record<string, unknown>) {
   return insertAudit({ actorUserId: actorId, action, entityType, entityId, metadata, ...requestContext(req) }, client);
@@ -956,29 +956,49 @@ function slaState(deadline: Date, completedAt: Date | null, warningMs: number): 
 
 export async function referenceLists() {
   const { query } = await import('../../config/database');
-  const tables = ['enquiry_sources', 'enquiry_categories', 'enquiry_close_reasons', 'opportunity_stages', 'opportunity_loss_reasons', 'activity_types', 'task_priorities', 'complaint_categories', 'complaint_priorities', 'complaint_resolution_codes', 'units', 'tax_categories', 'product_categories', 'quotation_terms', 'industries', 'account_types'];
+  const tables = ['enquiry_sources', 'enquiry_categories', 'enquiry_close_reasons', 'opportunity_stages', 'opportunity_loss_reasons', 'activity_types', 'task_priorities', 'complaint_categories', 'complaint_priorities', 'complaint_resolution_codes', 'units', 'tax_categories', 'product_categories', 'interest_categories', 'quotation_terms', 'industries', 'account_types'];
   const lists: Record<string, unknown[]> = {};
   for (const table of tables) {
     const result = await query(`SELECT id, code, label, is_active FROM ${table} ORDER BY label`);
     lists[table] = result.rows;
   }
+  const subResult = await query(`SELECT s.id, s.category_id, c.label AS category_label, s.label, s.is_active FROM interest_subcategories s JOIN interest_categories c ON c.id = s.category_id ORDER BY c.label, s.label`);
+  lists.interest_subcategories = subResult.rows;
   return lists;
 }
 
 export async function updateMaster(kind: string, id: string, label: string, isActive: boolean, actorId: string, req: Request) {
   if (!MASTER_TABLES.has(kind)) throw new AppError('That list cannot be edited here', 404);
   const { query } = await import('../../config/database');
-  const result = await query(`UPDATE ${kind} SET label = $2, is_active = $3 WHERE id = $1 RETURNING id`, [id, label, isActive]);
-  if (result.rowCount !== 1) throw new AppError('Master value not found', 404);
-  await insertAudit({ actorUserId: actorId, action: 'master.updated', entityType: kind, entityId: id, metadata: { label, isActive }, ...requestContext(req) });
-  return { id, label, isActive };
+  try {
+    const result = await query(`UPDATE ${kind} SET label = $2, is_active = $3 WHERE id = $1 RETURNING id`, [id, label, isActive]);
+    if (result.rowCount !== 1) throw new AppError('Master value not found', 404);
+    await insertAudit({ actorUserId: actorId, action: 'master.updated', entityType: kind, entityId: id, metadata: { label, isActive }, ...requestContext(req) });
+    return { id, label, isActive };
+  } catch (error: any) {
+    if (error?.code === '23505') throw new AppError('That value already exists', 409);
+    throw error;
+  }
 }
 
-export async function createMaster(kind: string, label: string, actorId: string, req: Request) {
+export async function createMaster(kind: string, label: string, actorId: string, req: Request, categoryId?: string | null) {
   if (!CREATABLE_MASTERS.has(kind)) throw new AppError('That list cannot be extended here', 404);
+  const { query } = await import('../../config/database');
+  if (kind === 'interest_subcategories') {
+    if (!categoryId) throw new AppError('Choose an interest category first', 400);
+    const parent = await query<{ id: string }>(`SELECT id FROM interest_categories WHERE id = $1`, [categoryId]);
+    if (!parent.rows[0]) throw new AppError('Choose a valid interest category', 400);
+    try {
+      const created = await query<{ id: string }>(`INSERT INTO interest_subcategories (category_id, label) VALUES ($1,$2) RETURNING id`, [categoryId, label]);
+      await insertAudit({ actorUserId: actorId, action: 'master.created', entityType: kind, entityId: created.rows[0].id, metadata: { categoryId, label }, ...requestContext(req) });
+      return { id: created.rows[0].id, categoryId, label, isActive: true };
+    } catch (error: any) {
+      if (error?.code === '23505') throw new AppError('That value already exists', 409);
+      throw error;
+    }
+  }
   const code = label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
   if (!/^[A-Z0-9_]{2,40}$/.test(code)) throw new AppError('Enter a name that can be stored as a code', 400);
-  const { query } = await import('../../config/database');
   try {
     const created = await query<{ id: string }>(`INSERT INTO ${kind} (code, label) VALUES ($1,$2) RETURNING id`, [code, label]);
     await insertAudit({ actorUserId: actorId, action: 'master.created', entityType: kind, entityId: created.rows[0].id, metadata: { code, label }, ...requestContext(req) });

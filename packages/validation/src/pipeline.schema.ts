@@ -203,9 +203,13 @@ export function validateProductPayload(body: unknown): { isValid: boolean; error
   };
 }
 
-export function validateMasterUpdate(body: unknown): { isValid: boolean; errors: Record<string, string>; value?: { label: string; isActive: boolean } } {
+export function validateMasterUpdate(body: unknown): { isValid: boolean; errors: Record<string, string>; value?: { label: string; isActive: boolean; categoryId: string | null } } {
   const source = objectOf(body);
+  const errors: Record<string, string> = {};
   const label = String(source.label ?? '').trim().replace(/\s+/g, ' ');
-  if (label.length < 2 || label.length > 80) return { isValid: false, errors: { label: 'Enter a name' } };
-  return { isValid: true, errors: {}, value: { label, isActive: source.isActive !== false } };
+  if (label.length < 2 || label.length > 80) errors.label = 'Enter a name';
+  const categoryId = optionalUuid(source, 'categoryId');
+  if (categoryId && !UUID_RE.test(categoryId)) errors.categoryId = 'Choose a valid category';
+  if (Object.keys(errors).length > 0) return { isValid: false, errors };
+  return { isValid: true, errors: {}, value: { label, isActive: source.isActive !== false, categoryId } };
 }

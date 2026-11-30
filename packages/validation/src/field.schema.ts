@@ -92,6 +92,7 @@ export function validateInterestPayload(body: unknown): { isValid: boolean; erro
   const value = {
     accountId, categoryId, interestLevel,
     subcategoryId: optionalUuid(source, 'subcategoryId', errors),
+    productId: optionalUuid(source, 'productId', errors),
     projectId: optionalUuid(source, 'projectId', errors),
     opportunityId: optionalUuid(source, 'opportunityId', errors),
     activityId: optionalUuid(source, 'activityId', errors),
