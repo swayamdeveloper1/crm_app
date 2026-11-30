@@ -34,7 +34,8 @@ const ROLE_GRANTS = [
   { code: 'masters.write', scope: 'ALL' }
 ];
 
-function createMockDb() {
+function createMockDb(options?: { hasProductColumn?: boolean }) {
+  const hasProductColumn = options?.hasProductColumn !== false;
   const insertedParams: unknown[][] = [];
   const categories = [{ id: CAT_ID, code: 'PIPING', label: 'Piping', is_active: true }];
   const subcategories: Array<{ id: string; category_id: string; category_label: string; label: string; is_active: boolean }> = [];
@@ -65,6 +66,12 @@ function createMockDb() {
 
   async function runQuery(text: string, params: unknown[] = []) {
     const sql = text.replace(/\s+/g, ' ').trim();
+    if (sql.includes('information_schema.columns') && sql.includes("column_name = 'product_id'")) {
+      return hasProductColumn ? { rows: [{ '?column?': 1 }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    }
+    if (!hasProductColumn && sql.includes('i.product_id')) {
+      throw Object.assign(new Error('column i.product_id does not exist'), { code: '42703' });
+    }
     if (sql.startsWith('SELECT request_count FROM rate_limit_counters') || sql.includes('INTO rate_limit_counters')) {
       return { rows: [{ request_count: 1 }], rowCount: 1 };
     }
@@ -278,6 +285,29 @@ test('Product Interest connects optionally to Catalogue products and Interest Ma
     assert.ok(Array.isArray(lists.json.data.interest_categories));
     assert.ok(Array.isArray(lists.json.data.interest_subcategories));
     assert.equal(lists.json.data.interest_subcategories[0].label, 'Submersible Pro');
+
+    // Simulate unmigrated DB (migration 031 not yet run): GET & non-product POST still succeed, linking a product gives clean 409
+    const unmigratedMock = createMockDb({ hasProductColumn: false });
+    setWorkerDbConnector(unmigratedMock.connector as unknown as Parameters<typeof setWorkerDbConnector>[0]);
+
+    const legacyGet = await request(port, 'GET', '/api/product-interests', token);
+    assert.equal(legacyGet.status, 200);
+    assert.equal(legacyGet.json.data.records.length, 1);
+
+    const legacyPost = await request(port, 'POST', '/api/product-interests', token, {
+      accountId: ACCOUNT_ID,
+      categoryId: CAT_ID,
+      interestLevel: 'MEDIUM'
+    });
+    assert.equal(legacyPost.status, 201, legacyPost.json.message);
+
+    const blockedProductPost = await request(port, 'POST', '/api/product-interests', token, {
+      accountId: ACCOUNT_ID,
+      categoryId: CAT_ID,
+      productId: PRODUCT_ID,
+      interestLevel: 'HIGH'
+    });
+    assert.equal(blockedProductPost.status, 409);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

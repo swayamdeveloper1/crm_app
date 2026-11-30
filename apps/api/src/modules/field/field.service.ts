@@ -184,42 +184,78 @@ export async function listInterestCategories() {
   }));
 }
 
-const INTEREST_FROM = `
+let cachedProductLink: { value: boolean; checkedAt: number } | null = null;
+
+async function hasProductLinkColumn(): Promise<boolean> {
+  const now = Date.now();
+  if (process.env.NODE_ENV !== 'test' && cachedProductLink && (cachedProductLink.value || now - cachedProductLink.checkedAt < 30000)) {
+    return cachedProductLink.value;
+  }
+  try {
+    const res = await query(
+      `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'product_interests' AND column_name = 'product_id' LIMIT 1`
+    );
+    const exists = res.rows.length > 0;
+    if (process.env.NODE_ENV !== 'test') cachedProductLink = { value: exists, checkedAt: now };
+    return exists;
+  } catch {
+    return false;
+  }
+}
+
+function interestFrom(withProduct: boolean) {
+  return `
   FROM product_interests i
   JOIN accounts a ON a.id = i.account_id
   JOIN interest_categories c ON c.id = i.category_id
   LEFT JOIN interest_subcategories s ON s.id = i.subcategory_id
-  LEFT JOIN products prod ON prod.id = i.product_id
+  ${withProduct ? 'LEFT JOIN products prod ON prod.id = i.product_id' : ''}
   LEFT JOIN projects p ON p.id = i.project_id
   JOIN users u ON u.id = i.owner_user_id
 `;
+}
 
-function interestFilters(scope: PermissionScope, actor: Actor, filters: Record<string, string | undefined>) {
+function interestSelectColumns(withProduct: boolean) {
+  return withProduct
+    ? `i.product_id, prod.code AS product_code, prod.name AS product_name, prod.default_price::text AS product_default_price,`
+    : `NULL::uuid AS product_id, NULL::text AS product_code, NULL::text AS product_name, NULL::text AS product_default_price,`;
+}
+
+function interestFilters(scope: PermissionScope, actor: Actor, filters: Record<string, string | undefined>, withProduct: boolean) {
   const params: unknown[] = [];
   const where = [scopeClause(scope, actor, params, 'i')];
   if (filters.accountId) { params.push(filters.accountId); where.push(`i.account_id = $${params.length}`); }
   if (filters.categoryId) { params.push(filters.categoryId); where.push(`i.category_id = $${params.length}`); }
-  if (filters.productId) { params.push(filters.productId); where.push(`i.product_id = $${params.length}`); }
+  if (filters.productId) {
+    if (withProduct) { params.push(filters.productId); where.push(`i.product_id = $${params.length}`); }
+    else where.push('1 = 0');
+  }
   if (filters.q) {
     params.push(`%${filters.q}%`);
-    where.push(`(a.display_name ILIKE $${params.length} OR COALESCE(prod.name, '') ILIKE $${params.length} OR COALESCE(prod.code, '') ILIKE $${params.length})`);
+    where.push(
+      withProduct
+        ? `(a.display_name ILIKE $${params.length} OR COALESCE(prod.name, '') ILIKE $${params.length} OR COALESCE(prod.code, '') ILIKE $${params.length})`
+        : `a.display_name ILIKE $${params.length}`
+    );
   }
   return { params, whereSql: where.join(' AND ') };
 }
 
-export async function listInterests(scope: PermissionScope, actor: Actor, filters: Record<string, string | undefined>) {
+export async function listInterests(scope: PermissionScope, actor: Actor, filters: Record<string, string | undefined>, withProduct?: boolean) {
+  const linkProduct = withProduct ?? (await hasProductLinkColumn());
   const { page, pageSize } = pageWindow(filters);
-  const { params, whereSql } = interestFilters(scope, actor, filters);
-  const count = await query<{ total: number }>(`SELECT COUNT(*)::int AS total ${INTEREST_FROM} WHERE ${whereSql}`, params);
+  const { params, whereSql } = interestFilters(scope, actor, filters, linkProduct);
+  const fromSql = interestFrom(linkProduct);
+  const count = await query<{ total: number }>(`SELECT COUNT(*)::int AS total ${fromSql} WHERE ${whereSql}`, params);
   const total = count.rows[0]?.total ?? 0;
   const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
   const listParams = [...params, pageSize, (page - 1) * pageSize];
   const result = await query(
     `SELECT i.id, i.account_id, a.display_name AS account_name, a.account_type, a.industry, i.project_id, p.name AS project_name,
             i.opportunity_id, i.category_id, c.label AS category_label, c.code AS category_code, i.subcategory_id, s.label AS subcategory_label,
-            i.product_id, prod.code AS product_code, prod.name AS product_name, prod.default_price::text AS product_default_price,
+            ${interestSelectColumns(linkProduct)}
             i.interest_level, i.activity_id, i.visit_id, i.updated_at, u.full_name AS recorded_by
-     ${INTEREST_FROM}
+     ${fromSql}
      WHERE ${whereSql} ORDER BY a.display_name ASC, c.label ASC, i.id ASC
      LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
     listParams
@@ -240,16 +276,17 @@ function presentInterest(row: any) {
 }
 
 export async function interestSummary(scope: PermissionScope, actor: Actor, filters: Record<string, string | undefined> = {}) {
-  const listed = await listInterests(scope, actor, filters);
+  const linkProduct = await hasProductLinkColumn();
+  const listed = await listInterests(scope, actor, filters, linkProduct);
   const categories = await listInterestCategories();
-  const { params, whereSql } = interestFilters(scope, actor, filters);
+  const { params, whereSql } = interestFilters(scope, actor, filters, linkProduct);
   const levels = await query<{ account_id: string; account_name: string; account_type: string | null; industry: string | null; code: string; rank: number }>(
     `SELECT i.account_id, a.display_name AS account_name, a.account_type, a.industry, c.code,
             MAX(CASE i.interest_level WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0 END)::int AS rank
      FROM product_interests i
      JOIN accounts a ON a.id = i.account_id
      JOIN interest_categories c ON c.id = i.category_id
-     LEFT JOIN products prod ON prod.id = i.product_id
+     ${linkProduct ? 'LEFT JOIN products prod ON prod.id = i.product_id' : ''}
      WHERE ${whereSql}
      GROUP BY i.account_id, a.display_name, a.account_type, a.industry, c.code
      ORDER BY a.display_name ASC, i.account_id ASC, c.code ASC`,
@@ -272,6 +309,10 @@ export async function interestSummary(scope: PermissionScope, actor: Actor, filt
 }
 
 export async function saveInterest(input: any, scope: PermissionScope, actor: Actor, req: Request, id?: string) {
+  const linkProduct = await hasProductLinkColumn();
+  if (!linkProduct && input.productId) {
+    throw new AppError('Linking a specific catalogue product requires database migration 031 to be applied first', 409);
+  }
   const person = await assigneeFor(scope, actor, actor.id);
   const saved = await executeTransaction(async (client) => {
     await assertSameAccount(client, input.accountId, input);
@@ -282,20 +323,22 @@ export async function saveInterest(input: any, scope: PermissionScope, actor: Ac
       const sub = await client.query(`SELECT label FROM interest_subcategories WHERE id = $1 AND category_id = $2 AND is_active = TRUE`, [input.subcategoryId, input.categoryId]);
       if (!sub.rows[0]) throw new AppError('Choose a subcategory in this category', 400);
       subcategoryKey = String(sub.rows[0].label).toLowerCase();
-    } else if (input.productId) {
+    } else if (linkProduct && input.productId) {
       subcategoryKey = `product:${input.productId}`;
     }
     let currentRow: { id: string; product_id: string | null } | null = null;
     if (id) {
       const params: unknown[] = [id];
-      const current = await client.query<{ id: string; product_id: string | null }>(
-        `SELECT i.id, i.product_id FROM product_interests i WHERE i.id = $1 AND ${scopeClause(scope, actor, params, 'i')} FOR UPDATE`,
+      const current = await client.query<{ id: string; product_id?: string | null }>(
+        linkProduct
+          ? `SELECT i.id, i.product_id FROM product_interests i WHERE i.id = $1 AND ${scopeClause(scope, actor, params, 'i')} FOR UPDATE`
+          : `SELECT i.id FROM product_interests i WHERE i.id = $1 AND ${scopeClause(scope, actor, params, 'i')} FOR UPDATE`,
         params
       );
       if (!current.rows[0]) throw new AppError('Product interest not found', 404);
-      currentRow = current.rows[0];
+      currentRow = { id: current.rows[0].id, product_id: current.rows[0].product_id ?? null };
     }
-    if (input.productId) {
+    if (linkProduct && input.productId) {
       const unchangedProduct = currentRow && currentRow.product_id === input.productId;
       const product = await client.query(
         unchangedProduct ? `SELECT id FROM products WHERE id = $1` : `SELECT id FROM products WHERE id = $1 AND is_active = TRUE`,
@@ -305,10 +348,17 @@ export async function saveInterest(input: any, scope: PermissionScope, actor: Ac
     }
     if (id) {
       try {
-        await client.query(
-          `UPDATE product_interests SET project_id = $2, opportunity_id = $3, category_id = $4, subcategory_id = $5, product_id = $6, subcategory_key = $7, interest_level = $8, activity_id = $9, visit_id = $10, updated_by = $11, updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
-          [id, input.projectId, input.opportunityId, input.categoryId, input.subcategoryId, input.productId ?? null, subcategoryKey, input.interestLevel, input.activityId, input.visitId, actor.id]
-        );
+        if (linkProduct) {
+          await client.query(
+            `UPDATE product_interests SET project_id = $2, opportunity_id = $3, category_id = $4, subcategory_id = $5, product_id = $6, subcategory_key = $7, interest_level = $8, activity_id = $9, visit_id = $10, updated_by = $11, updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+            [id, input.projectId, input.opportunityId, input.categoryId, input.subcategoryId, input.productId ?? null, subcategoryKey, input.interestLevel, input.activityId, input.visitId, actor.id]
+          );
+        } else {
+          await client.query(
+            `UPDATE product_interests SET project_id = $2, opportunity_id = $3, category_id = $4, subcategory_id = $5, subcategory_key = $6, interest_level = $7, activity_id = $8, visit_id = $9, updated_by = $10, updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+            [id, input.projectId, input.opportunityId, input.categoryId, input.subcategoryId, subcategoryKey, input.interestLevel, input.activityId, input.visitId, actor.id]
+          );
+        }
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new AppError('That product interest is already recorded. Update the existing row.', 409);
         throw error;
@@ -318,11 +368,19 @@ export async function saveInterest(input: any, scope: PermissionScope, actor: Ac
     }
     let created;
     try {
-      created = await client.query(
-        `INSERT INTO product_interests (account_id, project_id, opportunity_id, category_id, subcategory_id, product_id, subcategory_key, interest_level, activity_id, visit_id, owner_user_id, team_id, created_by, updated_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) RETURNING id`,
-        [input.accountId, input.projectId, input.opportunityId, input.categoryId, input.subcategoryId, input.productId ?? null, subcategoryKey, input.interestLevel, input.activityId, input.visitId, person.id, person.team_id, actor.id]
-      );
+      if (linkProduct) {
+        created = await client.query(
+          `INSERT INTO product_interests (account_id, project_id, opportunity_id, category_id, subcategory_id, product_id, subcategory_key, interest_level, activity_id, visit_id, owner_user_id, team_id, created_by, updated_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) RETURNING id`,
+          [input.accountId, input.projectId, input.opportunityId, input.categoryId, input.subcategoryId, input.productId ?? null, subcategoryKey, input.interestLevel, input.activityId, input.visitId, person.id, person.team_id, actor.id]
+        );
+      } else {
+        created = await client.query(
+          `INSERT INTO product_interests (account_id, project_id, opportunity_id, category_id, subcategory_id, subcategory_key, interest_level, activity_id, visit_id, owner_user_id, team_id, created_by, updated_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12) RETURNING id`,
+          [input.accountId, input.projectId, input.opportunityId, input.categoryId, input.subcategoryId, subcategoryKey, input.interestLevel, input.activityId, input.visitId, person.id, person.team_id, actor.id]
+        );
+      }
     } catch (error) {
       if ((error as { code?: string }).code === '23505') throw new AppError('That product interest is already recorded. Update the existing row.', 409);
       throw error;
@@ -330,12 +388,13 @@ export async function saveInterest(input: any, scope: PermissionScope, actor: Ac
     await audit(client, req, actor.id, 'product_interest.created', 'product_interest', created.rows[0].id, { accountId: input.accountId, interestLevel: input.interestLevel, productId: input.productId ?? null });
     return created.rows[0].id as string;
   });
+  const fromSql = interestFrom(linkProduct);
   const rows = await query(
     `SELECT i.id, i.account_id, a.display_name AS account_name, a.account_type, a.industry, i.project_id, p.name AS project_name,
             i.opportunity_id, i.category_id, c.label AS category_label, c.code AS category_code, i.subcategory_id, s.label AS subcategory_label,
-            i.product_id, prod.code AS product_code, prod.name AS product_name, prod.default_price::text AS product_default_price,
+            ${interestSelectColumns(linkProduct)}
             i.interest_level, i.activity_id, i.visit_id, i.updated_at, u.full_name AS recorded_by
-     ${INTEREST_FROM}
+     ${fromSql}
      WHERE i.id = $1`,
     [saved]
   );
