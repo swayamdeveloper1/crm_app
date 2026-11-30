@@ -119,10 +119,14 @@ export async function ensureWorkerDocumentMigrations(): Promise<void> {
   if (schemaReady) return;
   const { query } = await import('../../api/src/config/database');
   const existing = await query<{ id: string }>(
-    `SELECT id FROM schema_migrations WHERE id IN ('029_documents_product_parent.sql', '030_documents_storage.sql')`
+    `SELECT id FROM schema_migrations WHERE id IN ('029_documents_product_parent.sql', '030_documents_storage.sql', '031_product_interest_catalogue_link.sql')`
   ).catch(() => ({ rows: [] as Array<{ id: string }> }));
   const seen = new Set(existing.rows.map((row) => row.id));
-  if (seen.has('029_documents_product_parent.sql') && seen.has('030_documents_storage.sql')) {
+  if (
+    seen.has('029_documents_product_parent.sql')
+    && seen.has('030_documents_storage.sql')
+    && seen.has('031_product_interest_catalogue_link.sql')
+  ) {
     schemaReady = true;
     return;
   }
@@ -160,6 +164,17 @@ export async function ensureWorkerDocumentMigrations(): Promise<void> {
         )
       `);
       await query(`INSERT INTO schema_migrations (id) VALUES ('030_documents_storage.sql') ON CONFLICT DO NOTHING`);
+    }
+    if (!seen.has('031_product_interest_catalogue_link.sql')) {
+      await query(`
+        ALTER TABLE product_interests
+          ADD COLUMN IF NOT EXISTS product_id UUID REFERENCES products(id) ON DELETE RESTRICT
+      `);
+      await query(`
+        CREATE INDEX IF NOT EXISTS product_interests_product_id_idx
+          ON product_interests (product_id)
+      `);
+      await query(`INSERT INTO schema_migrations (id) VALUES ('031_product_interest_catalogue_link.sql') ON CONFLICT DO NOTHING`);
     }
     await query('COMMIT');
     schemaReady = true;
